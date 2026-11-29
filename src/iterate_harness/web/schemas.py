@@ -488,6 +488,92 @@ class ControlRequest(BaseModel):
     action: Literal["pause", "resume", "stop"]
 
 
+#: Commands accepted by the cross-process control channel. Unlike
+#: :class:`ControlRequest` (which controls a loop owned by this server), these
+#: are appended to ``.iterate/run-control.jsonl`` for a headless run started in
+#: another terminal. ``clear`` drops queued commands instead of appending one.
+ControlChannelAction = Literal["nudge", "pause", "stop", "clear"]
+
+
+class ControlPendingCommand(BaseModel):
+    """One queued command as reported by ``iterate.control.read_pending``."""
+
+    id: str = ""
+    kind: str = ""
+    content: str = ""
+    createdAt: float = 0.0
+    line: int = 0
+
+
+class ControlRunInfo(BaseModel):
+    """The state file a headless run publishes (``run-control.json``)."""
+
+    run_id: str = ""
+    pid: int = 0
+    role: str = "console"
+    status: str = ""
+    started_at: float = 0.0
+    started_at_iso: str = ""
+    finished_at: float | None = None
+    finished_at_iso: str | None = None
+
+
+class ControlLeaseInfo(BaseModel):
+    """The project run lease, when another front end holds it."""
+
+    holder: str = ""
+    role: str = ""
+    pid: int = 0
+    host: str = ""
+    acquiredAt: float = 0.0
+
+
+class ControlStatusView(BaseModel):
+    """Read-only view of the cross-process control channel.
+
+    Mirrors ``iterate.control.run_status`` so the CLI and the console cannot
+    disagree about who is running, what is queued and whether the run is
+    controllable. ``active`` means "this channel can act on it"; a TUI/WebUI
+    run only sets ``leaseActive`` and must be controlled from its own UI.
+    """
+
+    project_root: str
+    generated_at: str
+    active: bool = False
+    controllable: bool = False
+    leaseActive: bool = False
+    stale: bool = False
+    run: ControlRunInfo | None = None
+    lease: ControlLeaseInfo | None = None
+    pending: list[ControlPendingCommand] = Field(default_factory=list)
+    pendingCount: int = 0
+    checkpoint: dict[str, Any] | None = None
+    lastEntry: dict[str, Any] | None = None
+
+
+class ControlCommandRequest(BaseModel):
+    """Append (or clear) one cross-process control command.
+
+    ``confirm`` is required for the two destructive actions (``stop`` and
+    ``clear``) so a stray click cannot end a run or discard a queued nudge.
+    """
+
+    action: ControlChannelAction
+    content: str = ""
+    confirm: bool = False
+
+
+class ControlCommandResult(BaseModel):
+    """Result of appending/clearing a cross-process control command."""
+
+    ok: bool = True
+    action: str
+    message: str
+    command: ControlPendingCommand | None = None
+    cleared: int = 0
+    pendingCount: int = 0
+
+
 class ChatRunStatus(BaseModel):
     """Live run status snapshot for the chat panel (design §18.3)."""
 
@@ -926,7 +1012,14 @@ __all__ = [
     "ChatRunStatus",
     "CheckpointView",
     "ConfigView",
+    "ControlChannelAction",
+    "ControlCommandRequest",
+    "ControlCommandResult",
+    "ControlLeaseInfo",
+    "ControlPendingCommand",
     "ControlRequest",
+    "ControlRunInfo",
+    "ControlStatusView",
     "DefenseAssumption",
     "DefenseEvent",
     "DefenseJournalView",

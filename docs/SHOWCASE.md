@@ -103,6 +103,26 @@ ih iterate log --replay    # replay the run chronologically
 ih iterate doctor          # skill↔harness dimension-system consistency check
 ```
 
+## 8. Steering a headless run from another terminal or the browser
+
+A headless run is not a black box. From a second terminal:
+
+```bash
+ih iterate control status            # who is running, for how long, what is queued
+ih iterate control nudge "focus the next round on auth"
+ih iterate control pause --reason "reviewing the plan"   # graceful, checkpoint kept
+ih iterate control stop
+```
+
+The same channel is available in the WebUI: when `.iterate/run-control.json`
+names a live run, the **Dashboard** shows an external-run panel with its pid,
+elapsed time, current round, queued commands and last checkpoint, and offers
+nudge / pause / stop / clear. Stop and clear ask for confirmation; pause and
+stop take effect at the next round boundary and keep the checkpoint, so
+`ih iterate resume --run` can continue later. If another TUI/WebUI holds the
+run lease the panel says it is not controllable instead of showing buttons that
+cannot reach the run.
+
 ## Where to go next
 
 - [`README.md`](../README.md) for install, usage, and architecture.

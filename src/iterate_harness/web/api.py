@@ -209,6 +209,7 @@ def create_app(
     app.include_router(route_modules.schedules.router, prefix=API_PREFIX)
     app.include_router(route_modules.agents.router, prefix=API_PREFIX)
     app.include_router(route_modules.chat.router, prefix=API_PREFIX)
+    app.include_router(route_modules.control.router, prefix=API_PREFIX)
     app.include_router(route_modules.doctor.router, prefix=API_PREFIX)
     app.include_router(route_modules.capabilities.router, prefix=API_PREFIX)
     app.include_router(route_modules.audit.router, prefix=API_PREFIX)

@@ -2,13 +2,21 @@
 // latest run summary, report entries and recent audit log. Data comes from
 // the shared store (kept fresh by the SSE stream + periodic refresh).
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { ConvergenceChart } from "../components/ConvergenceChart";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { StartDialog } from "../components/StartDialog";
+import {
+  controlHeadline,
+  controlRound,
+  formatCheckpointSummary,
+  formatElapsed,
+  pendingCommandLabel,
+} from "../control";
 import { useWebUi } from "../store";
+import type { ControlChannelAction, ControlStatus } from "../types";
 import { formatSize } from "./Reports";
 
 const SEVERITY_LABELS: Record<string, string> = {
@@ -41,10 +49,72 @@ export default function Dashboard(): React.JSX.Element {
   const [showStart, setShowStart] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
   const [controlling, setControlling] = useState(false);
+  // Cross-process control channel (design §11.4.3): a headless run started in
+  // a terminal publishes its own state, so the dashboard can show it and act
+  // on it even though this server owns no run.
+  const [control, setControl] = useState<ControlStatus | null>(null);
+  const [controlError, setControlError] = useState<string | null>(null);
+  const [nudgeText, setNudgeText] = useState("");
+  const [externalBusy, setExternalBusy] = useState(false);
+  const [confirmExternalStop, setConfirmExternalStop] = useState(false);
+  const [confirmExternalClear, setConfirmExternalClear] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
     if (!status && !lastError) void refreshStatus();
   }, [status, lastError, refreshStatus]);
+
+  const controlRoot = status?.project_root ?? "";
+
+  const refreshControl = useCallback(async (): Promise<void> => {
+    if (!controlRoot) return;
+    try {
+      const next = await api.controlStatus(controlRoot);
+      setControl(next);
+      setControlError(null);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setControlError(message);
+    }
+  }, [controlRoot]);
+
+  // Poll the tiny control files rather than relying on SSE: the run lives in
+  // another process, so no stream event exists for "it moved to the next
+  // round". Five seconds keeps elapsed/pending fresh without measurable load.
+  useEffect(() => {
+    if (!controlRoot) return;
+    void refreshControl();
+    const timer = window.setInterval(() => {
+      void refreshControl();
+      setNowMs(Date.now());
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [controlRoot, refreshControl]);
+
+  const runExternalControl = async (
+    action: ControlChannelAction,
+    content = "",
+    confirm = false,
+  ): Promise<void> => {
+    if (!controlRoot) return;
+    setExternalBusy(true);
+    try {
+      const result = await api.controlCommand(
+        { action, content, confirm },
+        controlRoot,
+      );
+      pushToast("success", result.message);
+      if (action === "nudge") setNudgeText("");
+      await refreshControl();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      pushToast("error", `外部运行控制失败：${message}`);
+    } finally {
+      setExternalBusy(false);
+      setConfirmExternalStop(false);
+      setConfirmExternalClear(false);
+    }
+  };
 
   // Pause / resume / stop the live run straight from the dashboard banner
   // (design §17 UX: the dashboard is the operation console, controls live
@@ -238,6 +308,150 @@ export default function Dashboard(): React.JSX.Element {
         </div>
       </section>
 
+      {control && (control.active || control.leaseActive || control.stale) && (
+        <section className="panel external-control" aria-labelledby="external-control-title">
+          <div className="external-control-head">
+            <h2 id="external-control-title">外部运行控制</h2>
+            <span className={`state-badge state-${controlHeadline(control).kind}`}>
+              {controlHeadline(control).label}
+            </span>
+            <button
+              className="btn small"
+              type="button"
+              onClick={() => void refreshControl()}
+              title="重新读取 .iterate/run-control.*"
+            >
+              刷新
+            </button>
+          </div>
+
+          {controlError && (
+            <p className="form-error" role="alert">
+              读取控制通道失败：{controlError}
+            </p>
+          )}
+
+          {control.active && control.run ? (
+            <>
+              <p className="muted mono external-control-meta">
+                {control.run.role} pid={control.run.pid} · run {control.run.run_id.slice(0, 12)} ·
+                已运行 {formatElapsed(control.run.started_at, nowMs)}
+              </p>
+              <div className="cards external-control-cards">
+                <div className="card">
+                  <div className="k">当前轮次</div>
+                  <div className="v small">{controlRound(control)}</div>
+                </div>
+                <div className="card">
+                  <div className="k">待应用命令</div>
+                  <div className="v small">{control.pendingCount}</div>
+                </div>
+                <div className="card">
+                  <div className="k">最近决策</div>
+                  <div className="v small">
+                    {control.lastEntry
+                      ? `${control.lastEntry.type ?? "?"} · r${control.lastEntry.round ?? "?"}`
+                      : "—"}
+                  </div>
+                </div>
+                <div className="card">
+                  <div className="k">最近 checkpoint</div>
+                  <div className="v small">{formatCheckpointSummary(control.checkpoint)}</div>
+                </div>
+              </div>
+
+              {control.pending.length > 0 && (
+                <div className="external-control-pending">
+                  <div className="external-control-pending-head">
+                    <strong>排队中的命令</strong>
+                    <button
+                      className="btn small"
+                      type="button"
+                      disabled={externalBusy}
+                      onClick={() => setConfirmExternalClear(true)}
+                    >
+                      清空排队
+                    </button>
+                  </div>
+                  <ul>
+                    {control.pending.map((command) => (
+                      <li key={command.id || `${command.kind}-${command.line}`}>
+                        {pendingCommandLabel(command)}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <form
+                className="external-control-nudge"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const text = nudgeText.trim();
+                  if (!text || externalBusy) return;
+                  void runExternalControl("nudge", text);
+                }}
+              >
+                <label htmlFor="external-nudge">追加指令（下一轮开始时注入）</label>
+                <div className="external-control-row">
+                  <input
+                    id="external-nudge"
+                    type="text"
+                    value={nudgeText}
+                    maxLength={4000}
+                    placeholder="例如：下一轮优先检查鉴权分支"
+                    autoComplete="off"
+                    onChange={(event) => setNudgeText(event.target.value)}
+                  />
+                  <button
+                    className="btn primary"
+                    type="submit"
+                    disabled={externalBusy || !nudgeText.trim()}
+                  >
+                    发送督促
+                  </button>
+                </div>
+              </form>
+
+              <div className="external-control-actions">
+                <button
+                  className="btn"
+                  type="button"
+                  disabled={externalBusy}
+                  onClick={() => void runExternalControl("pause", "paused from WebUI")}
+                  title="当前轮结束后优雅收尾，checkpoint 保留"
+                >
+                  暂停
+                </button>
+                <button
+                  className="btn danger"
+                  type="button"
+                  disabled={externalBusy}
+                  onClick={() => setConfirmExternalStop(true)}
+                  title="当前轮结束后优雅收尾，checkpoint 保留"
+                >
+                  停止
+                </button>
+                <span className="muted">
+                  暂停/停止都在下一轮边界生效；保留 checkpoint，可用
+                  <code> ih iterate resume --run </code>
+                  续跑。
+                </span>
+              </div>
+            </>
+          ) : control.leaseActive ? (
+            <p className="muted">
+              另一个前端（TUI/WebUI）持有本项目的运行租约，控制通道不可用；请在那个界面暂停或停止。
+            </p>
+          ) : (
+            <p className="muted">
+              上一次无头运行已结束，但留下了未清理的控制状态（进程已不在）。这不影响新的运行；
+              启动下一次运行会覆盖它。
+            </p>
+          )}
+        </section>
+      )}
+
       <div className="cards">
         <div className="card">
           <div className="k">运行模式</div>
@@ -401,6 +615,34 @@ export default function Dashboard(): React.JSX.Element {
         >
           将停止当前运行的迭代循环。已完成的轮次结果会保留在决策日志中，可稍后通过
           <code> /iterate resume</code> 恢复。确定停止吗？
+        </ConfirmDialog>
+      )}
+
+      {confirmExternalStop && (
+        <ConfirmDialog
+          title="停止外部运行"
+          confirmLabel="确认停止"
+          danger
+          busy={externalBusy}
+          onCancel={() => setConfirmExternalStop(false)}
+          onConfirm={() => void runExternalControl("stop", "stopped from WebUI", true)}
+        >
+          将请求控制台启动的无头运行在下一轮边界优雅收尾。checkpoint 会保留，可稍后用
+          <code> ih iterate resume --run </code>
+          续跑。确定停止吗？
+        </ConfirmDialog>
+      )}
+
+      {confirmExternalClear && (
+        <ConfirmDialog
+          title="清空排队命令"
+          confirmLabel="确认清空"
+          danger
+          busy={externalBusy}
+          onCancel={() => setConfirmExternalClear(false)}
+          onConfirm={() => void runExternalControl("clear", "", true)}
+        >
+          将丢弃尚未被运行消费的督促/暂停/停止命令。已生效的命令不受影响。确定清空吗？
         </ConfirmDialog>
       )}
     </>

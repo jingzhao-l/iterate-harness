@@ -11,6 +11,9 @@ import type {
   ChatRunStatus,
   CheckpointView,
   ConfigView,
+  ControlCommandInput,
+  ControlCommandResult,
+  ControlStatus,
   DefenseJournalView,
   DefenseView,
   DoctorView,
@@ -709,6 +712,21 @@ export const api = {
     request<{ ok: boolean; status: string }>(
       `/chat/reset${buildQuery(projectRoot, { confirm: "true" })}`,
       { method: "POST" },
+    ),
+
+  // ---- Cross-process control channel (design §11.4.3) ----
+  // Reaches a headless run started in another terminal, not just runs this
+  // server owns. Reads are read-only; stop/clear require confirm=true.
+  controlStatus: (projectRoot?: string): Promise<ControlStatus> =>
+    request<ControlStatus>(`/control/status${buildQuery(projectRoot)}`),
+
+  controlCommand: (
+    body: ControlCommandInput,
+    projectRoot?: string,
+  ): Promise<ControlCommandResult> =>
+    request<ControlCommandResult>(
+      `/control/command${buildQuery(projectRoot)}`,
+      { method: "POST", body: JSON.stringify(body) },
     ),
 
   // ---- Workspaces (design §17.3 P4) ----

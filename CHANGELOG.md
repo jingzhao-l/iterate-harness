@@ -2,6 +2,23 @@
 
 All notable changes to iterate-harness should be recorded in this file.
 
+## [2.28.0] - 2026-11-29
+
+**版本判断：minor。** 新增一个 WebUI 能力（跨进程控制路由 + Dashboard 面板），并修复一个 CLI 崩溃；既有命令、参数、API 形状与数据格式均不动（`/api/v1/control/*` 是新增路由，`iterate/control.py` 的文件协议完全复用），按加法语义判为 minor。
+
+- **WebUI 第一次能控制另一个终端里的无头运行。** 此前管理台能检测到「另一个进程持有本项目运行租约」，却只能提示——暂停/停止/督促只作用于服务器自己启动的运行，`ih iterate run` 在另一个终端里跑起来后，浏览器没有任何入口够得到它。新增 `web/routes/control.py`：`GET /api/v1/control/status` 只读暴露 `iterate.control.run_status`（活跃/可控制/仅持租约/残留、pid、已运行时长、排队命令、最近 checkpoint 与最近决策），`POST /api/v1/control/command` 复用 `append_command` / `clear_pending` 追加督促、暂停、停止或清空排队。路由与 CLI 共用同一份 `.iterate/run-control.*` 状态，不会各说各话；`stop` 与 `clear` 要求 `confirm=true`，无活跃运行时返回 409 而不是写进没人读的日志，每条已应用命令写 `run.control` 审计。
+- **Dashboard「外部运行控制」面板。** 仅在存在活跃控制状态、租约被持有或残留状态时出现：显示运行方、pid、已运行时长、当前轮次、排队命令与最近 checkpoint，提供督促输入框、暂停、停止与清空排队；停止/清空走统一二次确认。轮询 5 秒读取小文件而非依赖 SSE（运行在另一个进程，没有「进入下一轮」的流事件）。租约被 TUI/WebUI 持有时明确显示「不可控制」并指向它自己的 UI；上一次运行留下的状态标注为「残留状态」，不冒充活跃运行，也不提供收不到命令的按钮。
+- **修复：`ih iterate control status` 在 checkpoint 计数非数值时崩溃。** 控制状态由另一个进程写入，手工编辑或截断的 `checkpoint.json` 可能带 `input_tokens: "bad"`；状态渲染原先直接 `int(...)`，`ValueError` 会打断整条只读诊断命令。新增 `_coerce_count`：整数、浮点、数字字符串安全转换，`None`/空串/`NaN`/非数字/其它类型降级为 0，状态命令始终成功并如实显示 0 tokens；同时补回归测试覆盖正常与畸形输入。
+- **文档同步。** 中英 README 增加 Dashboard 外部运行控制面板说明并回链 `ih iterate control`；`docs/SHOWCASE.md` 增「从另一个终端或浏览器操控无头运行」示例；`DESIGN-iterate-harness.md` §11.4.3 补 v2.28 WebUI 接入段、§17.3 增 P18、§17.4 增 `web/routes/control.py` 模块行与两条路由契约；版本号在 `__init__.py`、`npm/package.json`、`frontend/web/package.json` 与 lock 中同步为 2.28.0。
+
+**核验（本机，2026-11-29）：**
+
+- 端到端（临时项目、真实 HTTP + 真实控制文件）：存活 runner 发布状态后 `GET /api/v1/control/status` 返回 `active=true, controllable=true`；`POST /control/command` 依次追加 `nudge` / `pause` / `stop`（`pendingCount` 1→2→3），无 `confirm` 的 `stop` 返回 422，带 `confirm` 的 `stop` 成功，`clear` 清除 3 条并返回 `pendingCount=0`；`.iterate/web-audit.jsonl` 记录 4 条 `run.control`。runner 退出后同一状态如实变为 `stale=true`、`active=false`。真实 CLI 在畸形 checkpoint 下 `ih iterate control status` 退出 0 并输出 `0 tokens`。
+- `pytest tests/ -q` → **3545 passed, 6 skipped**（基线 3527 + 18：控制路由 16、CLI 回归 2）。
+- `ruff check src tests` → All checks passed；`mypy src` → Success: no issues found in 292 source files。
+- 前端 `vitest run` → **19 files / 189 tests passed**（新增控制面板纯函数 11 条）；`tsc --noEmit` 通过；`vite build` 成功（439.91 kB JS / 27.81 kB CSS）。
+- npm 包装器 `node --test test/bootstrap.test.js` → **68 passed**。
+
 ## [2.27.0] - 2026-11-26
 
 **版本判断：minor。** 新增两个 CLI 能力（`ih iterate resume --run`、`ih iterate report --github-summary`）与一个 WebUI 报告下载入口，并修复断点续跑摘要的时间新旧判定；既有命令、参数、API 形状与数据格式均不动（`--github-summary` 是新增三态开关，`/api/v1/reports/download` 是新增路由）。按加法语义判为 minor。

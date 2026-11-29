@@ -314,6 +314,70 @@ export interface RunDriver {
   acquired_at: number;
 }
 
+// ---- Cross-process control channel (design §11.4.3) ----
+// Mirrors iterate.control.run_status / the /api/v1/control routes. Unlike the
+// chat endpoints above, this channel reaches a headless run started in another
+// terminal: the WebUI used to see the foreign lease but had no way to nudge,
+// pause or stop it.
+export interface ControlPendingCommand {
+  id: string;
+  kind: string;
+  content: string;
+  createdAt: number;
+  line: number;
+}
+
+export interface ControlRunInfo {
+  run_id: string;
+  pid: number;
+  role: string;
+  status: string;
+  started_at: number;
+  started_at_iso: string;
+  finished_at?: number | null;
+  finished_at_iso?: string | null;
+}
+
+export interface ControlLeaseInfo {
+  holder: string;
+  role: string;
+  pid: number;
+  host: string;
+  acquiredAt: number;
+}
+
+export interface ControlStatus {
+  project_root: string;
+  generated_at: string;
+  active: boolean;
+  controllable: boolean;
+  leaseActive: boolean;
+  stale: boolean;
+  run: ControlRunInfo | null;
+  lease: ControlLeaseInfo | null;
+  pending: ControlPendingCommand[];
+  pendingCount: number;
+  checkpoint: Record<string, unknown> | null;
+  lastEntry: { timestamp?: string; round?: number; type?: string } | null;
+}
+
+export type ControlChannelAction = "nudge" | "pause" | "stop" | "clear";
+
+export interface ControlCommandInput {
+  action: ControlChannelAction;
+  content?: string;
+  confirm?: boolean;
+}
+
+export interface ControlCommandResult {
+  ok: boolean;
+  action: string;
+  message: string;
+  command: ControlPendingCommand | null;
+  cleared: number;
+  pendingCount: number;
+}
+
 export type PermissionMode = "full_auto" | "plan" | "default";
 
 // "default" defers to the CLI/configured posture; "full_auto" does not ask

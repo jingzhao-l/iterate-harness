@@ -1408,6 +1408,33 @@ def _format_control_time(epoch: object) -> str:
     return datetime.fromtimestamp(value, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%SZ")
 
 
+def _coerce_count(value: object) -> int:
+    """Best-effort integer for a checkpoint counter.
+
+    Control state is written by another process, so a hand-edited or
+    truncated file can carry a non-numeric token count. Status rendering is
+    read-only diagnostics: it must degrade to ``0`` rather than raise.
+    """
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value) if value == value else 0  # drop NaN
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return 0
+        try:
+            return int(text)
+        except ValueError:
+            try:
+                return int(float(text))
+            except (TypeError, ValueError):
+                return 0
+    return 0
+
+
 def _render_control_status(view: dict[str, object]) -> str:
     lines: list[str] = []
     run = view.get("run")
@@ -1453,8 +1480,8 @@ def _render_control_status(view: dict[str, object]) -> str:
         lines.append(f"    - {command.get('kind', '?')}{suffix}")
     checkpoint = view.get("checkpoint")
     if isinstance(checkpoint, dict):
-        tokens = int(checkpoint.get("input_tokens") or 0) + int(
-            checkpoint.get("output_tokens") or 0
+        tokens = _coerce_count(checkpoint.get("input_tokens")) + _coerce_count(
+            checkpoint.get("output_tokens")
         )
         try:
             cost = float(checkpoint.get("cost_usd") or 0.0)

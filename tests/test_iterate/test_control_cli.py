@@ -120,3 +120,40 @@ def test_status_never_mutates_a_stale_state(tmp_path: Path) -> None:
     assert result.exit_code == 0
     assert "stale" in result.output
     assert state_path.read_text(encoding="utf-8") == before
+
+
+def test_status_survives_a_malformed_checkpoint(tmp_path: Path) -> None:
+    """A hand-edited/truncated checkpoint must not crash read-only status."""
+    begin_run(tmp_path)
+    checkpoint = tmp_path / ".iterate" / "checkpoint.json"
+    checkpoint.write_text(
+        json.dumps(
+            {
+                "round": "2",
+                "total_findings": "many",
+                "input_tokens": "bad",
+                "output_tokens": None,
+                "cost_usd": "not-a-number",
+            }
+        ),
+        encoding="utf-8",
+    )
+    result = invoke("status")
+    assert result.exit_code == 0, result.output
+    assert "last checkpoint" in result.output
+    assert "0 tokens" in result.output
+    assert "$0.0000" in result.output
+
+
+def test_coerce_count_accepts_numbers_and_degrades_on_junk() -> None:
+    assert cli._coerce_count(5) == 5
+    assert cli._coerce_count(5.9) == 5
+    assert cli._coerce_count("42") == 42
+    assert cli._coerce_count(" 7 ") == 7
+    assert cli._coerce_count("3.0") == 3
+    assert cli._coerce_count(True) == 1
+    assert cli._coerce_count(None) == 0
+    assert cli._coerce_count("") == 0
+    assert cli._coerce_count("bad") == 0
+    assert cli._coerce_count(float("nan")) == 0
+    assert cli._coerce_count({"nested": 1}) == 0

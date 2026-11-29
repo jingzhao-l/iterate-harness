@@ -1068,6 +1068,89 @@ table.data tr.row-active td {
   color: #fff;
 }
 
+/* Cross-process control panel (design §11.4.3): the console's window onto a
+   headless run started in another terminal. */
+.external-control {
+  border-color: var(--accent);
+}
+
+.external-control-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.external-control-head h2 {
+  margin: 0;
+}
+
+.external-control-head .btn {
+  margin-left: auto;
+}
+
+.external-control-meta {
+  margin: 0 0 12px;
+  font-size: 12px;
+}
+
+.external-control-cards {
+  margin: 0 0 14px;
+}
+
+.external-control-pending {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+}
+
+.external-control-pending-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.external-control-pending ul {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.external-control-nudge {
+  margin-bottom: 14px;
+}
+
+.external-control-nudge label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.external-control-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.external-control-row input {
+  flex: 1;
+}
+
+.external-control-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.external-control-actions .muted {
+  font-size: 12px;
+}
+
 .waiting-tag.ok { background: #16a34a; }
 .waiting-tag.err { background: var(--critical); }
 
