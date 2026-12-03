@@ -2,6 +2,13 @@
 
 All notable changes to iterate-harness should be recorded in this file.
 
+## [2.29.1] - 2026-12-03
+
+**版本判断：patch。** 仅升级一个前端运行时依赖并重新构建产物，不新增命令、参数、API 或页面，按修复语义判为 patch。
+
+- **修复：`react-router-dom` 7.18.2 → 7.18.7（安全）。** 解决两条 Dependabot medium 告警：跨 scheme 的 Origin 校验 CSRF 绕过（GHSA-8wpx-2pj4-ggvx）与 `escapeHtml` 在 meta refresh 属性中的 XSS（GHSA-mjj8-rxh9-q8f5）。`frontend/web` 重新安装依赖、更新 lock 并重建 `dist`，打包进 wheel 的前端资源随之为修复后的版本。
+- **验证。** 前端 `vitest run` 20 files / 205 tests passed、`tsc --noEmit`、`vite build`；`npm audit` 0 vulnerabilities。版本号在 `__init__.py`、`npm/package.json`、`frontend/web/package.json` 与 lock 中同步为 2.29.1。
+
 ## [2.29.0] - 2026-12-03
 
 **版本判断：minor。** 新增一个用户可感知能力（可信校验命令清单 + 控制台执行，配套 CLI 参数与 WebUI 页面/API），并修复三处运行时缺陷；既有命令、参数含义、API 形状与数据格式均不破坏（`--list/--json/--timeout-ms` 是新增选项，`/api/v1/validation*` 是新增路由），按加法语义判为 minor。
