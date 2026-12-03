@@ -1035,3 +1035,39 @@ export interface PermissionCheckInput {
   readOnly?: boolean;
   mode?: string;
 }
+
+// ---- Trusted validation inventory + run (design §17.3 P18) ----
+// The console's projection of `ih iterate validate`. Only commands listed in
+// the project's `validation.commands` may run; the list and the run endpoint
+// share one server-side loader so the browser cannot disagree with the CLI.
+
+export interface ValidationCommand {
+  group: string;
+  command: string;
+}
+
+export interface ValidationView {
+  project_root: string;
+  generated_at: string;
+  source: string;
+  configured: boolean;
+  reason: string;
+  commands: ValidationCommand[];
+  problems: string[];
+}
+
+export type ValidationOutcome = "passed" | "failed" | "timeout" | "rejected";
+
+export interface ValidationRunView {
+  project_root: string;
+  command: string;
+  allowed: boolean;
+  outcome: ValidationOutcome;
+  exit_code: number;
+  timed_out: boolean;
+  duration_ms: number;
+  stdout: string;
+  stderr: string;
+  reject_reason: string | null;
+  truncated: boolean;
+}

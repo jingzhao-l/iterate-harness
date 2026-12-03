@@ -383,6 +383,29 @@ async def test_register_in_process_task_record(tmp_path: Path, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_start_process_requires_a_command_or_argv(tmp_path: Path, monkeypatch):
+    """A record with neither argv nor command gets one explicit error.
+
+    ``_start_process`` is reachable from restart paths, so it must not rely on
+    an ``assert`` (stripped under ``python -O``) before launching a shell.
+    """
+    monkeypatch.setenv("ITERATE_DATA_DIR", str(tmp_path / "data"))
+    manager = BackgroundTaskManager()
+    manager.register_in_process_task(
+        "in_process_no_command",
+        task_type="in_process_teammate",
+        description="prompt-only",
+        cwd=str(tmp_path),
+        prompt="do the thing",
+        abort=_noop_abort,
+    )
+
+    with pytest.raises(ValueError, match="does not have a command or argv"):
+        await manager._start_process("in_process_no_command")
+    await manager.aclose()
+
+
+@pytest.mark.asyncio
 async def test_write_to_task_in_process_routes_to_mailbox(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("ITERATE_DATA_DIR", str(tmp_path / "data"))
     manager = BackgroundTaskManager()

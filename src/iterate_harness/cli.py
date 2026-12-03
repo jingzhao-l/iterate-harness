@@ -1644,28 +1644,151 @@ def control_clear(
 
 @iterate_app.command("validate")
 def iterate_validate_cmd(
-    command: str = typer.Argument(..., help="Validation command name (must be preconfigured in iterate.config.yaml)"),
+    command: Optional[str] = typer.Argument(
+        None,
+        help="Validation command (must exactly match iterate.config.yaml validation.commands)",
+    ),
+    list_commands: bool = typer.Option(
+        False,
+        "--list",
+        "-l",
+        help="List the trusted commands configured for this project and exit",
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Emit the inventory or result as JSON"),
+    timeout_ms: int = typer.Option(
+        120_000,
+        "--timeout-ms",
+        min=100,
+        max=3_600_000,
+        help="Kill the command after this many milliseconds (default: 120000)",
+    ),
 ) -> None:
-    """Run a preconfigured validation command (exact-match whitelist only).
+    """List or run a preconfigured validation command (exact-match whitelist).
+
+    Only commands written in ``validation.commands`` may run; the terminal and
+    the WebUI console share the same inventory, so they cannot disagree about
+    what is trusted.
 
     Examples:
+        ih iterate validate --list
+        ih iterate validate --list --json
         ih iterate validate lint
-        ih iterate validate test
-        ih iterate validate mypy
+        ih iterate validate "pytest tests/ -q" --timeout-ms 300000
     """
-    from iterate_harness.iterate.validate import run_validation
+    from iterate_harness.iterate.validate import (
+        DEFAULT_TIMEOUT_MS,
+        list_validation_commands,
+        run_validation,
+        validation_outcome,
+    )
 
-    result = run_validation(command, str(Path.cwd()))
+    command = _typer_optional_str(command)
+    list_commands = _typer_flag(list_commands)
+    as_json = _typer_flag(as_json)
+    timeout_ms = _typer_int(timeout_ms)
+    if timeout_ms <= 0:
+        timeout_ms = DEFAULT_TIMEOUT_MS
+
+    root = Path.cwd()
+    if list_commands:
+        if command:
+            print(
+                "Cannot combine a command with --list: list the inventory first, "
+                "then run one of the listed commands.",
+                file=sys.stderr,
+            )
+            raise typer.Exit(2)
+        inventory = list_validation_commands(root)
+        if as_json:
+            print(
+                json.dumps(
+                    {
+                        "projectRoot": str(root),
+                        "source": inventory.source,
+                        "configured": inventory.configured,
+                        "reason": inventory.reason,
+                        "commands": [
+                            {"group": entry.group, "command": entry.command}
+                            for entry in inventory.commands
+                        ],
+                        "problems": inventory.problems,
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+            raise typer.Exit(0)
+        if not inventory.configured:
+            print(inventory.reason, file=sys.stderr)
+            for problem in inventory.problems:
+                print(f"  problem: {problem}", file=sys.stderr)
+            raise typer.Exit(0)
+        print(f"Trusted validation commands ({len(inventory.commands)}):\n")
+        for entry in inventory.commands:
+            print(f"  [{entry.group}] {entry.command}")
+        if inventory.problems:
+            print("\nProblems:", file=sys.stderr)
+            for problem in inventory.problems:
+                print(f"  - {problem}", file=sys.stderr)
+        raise typer.Exit(0)
+
+    if not command:
+        print(
+            "Missing command. Run 'ih iterate validate --list' to see the trusted "
+            "commands configured in iterate.config.yaml, then pass one exactly.",
+            file=sys.stderr,
+        )
+        raise typer.Exit(2)
+
+    result = run_validation(command, root, timeout_ms=timeout_ms)
+    outcome = validation_outcome(
+        allowed=result.allowed,
+        timed_out=result.timed_out,
+        exit_code=result.exit_code,
+    )
+    if as_json:
+        print(
+            json.dumps(
+                {
+                    "command": result.command,
+                    "allowed": result.allowed,
+                    "outcome": outcome,
+                    "exitCode": result.exit_code,
+                    "timedOut": result.timed_out,
+                    "durationMs": result.duration_ms,
+                    "stdout": result.stdout,
+                    "stderr": result.stderr,
+                    "rejectReason": result.reject_reason,
+                    "truncated": result.truncated,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
     if not result.allowed:
-        print(result.reject_reason, file=sys.stderr)
+        if not as_json:
+            print(result.reject_reason, file=sys.stderr)
         raise typer.Exit(1)
     output = (result.stdout or "").strip()
+    if result.timed_out:
+        if not as_json:
+            print(
+                f"Validation '{command}' timed out after {timeout_ms} ms "
+                "and its process group was killed.",
+                file=sys.stderr,
+            )
+        raise typer.Exit(1)
     if result.exit_code != 0:
-        err = (result.stderr or "").strip()
-        combined = f"{output}\n{err}".strip() if err else output
-        print(combined or f"Validation '{command}' failed (exit code {result.exit_code}).", file=sys.stderr)
+        if not as_json:
+            err = (result.stderr or "").strip()
+            combined = f"{output}\n{err}".strip() if err else output
+            print(
+                combined or f"Validation '{command}' failed (exit code {result.exit_code}).",
+                file=sys.stderr,
+            )
         raise typer.Exit(result.exit_code)
-    print(output or f"Validation '{command}' passed.")
+    if not as_json:
+        print(output or f"Validation '{command}' passed.")
     raise typer.Exit(0)
 
 

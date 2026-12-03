@@ -951,7 +951,13 @@ class BackgroundTaskManager:
                 start_new_session=True,
             )
         else:
-            assert task.command is not None
+            # Runtime guard, not an assertion: ``python -O`` strips asserts, and
+            # a malformed task should surface as one actionable error rather
+            # than passing ``None`` into the shell launcher.
+            if task.command is None:
+                raise RuntimeError(
+                    f"task {task.id!r} has neither argv nor a command to run"
+                )
             process = await create_shell_subprocess(
                 task.command,
                 cwd=task.cwd,

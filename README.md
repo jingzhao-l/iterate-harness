@@ -256,7 +256,9 @@ ih iterate review --changed          # quick review: only files changed vs --ref
 ih iterate review --template strict  # review template: standard (default) / strict / quick
 ih iterate run                       # headless autonomous fix loop
 ih iterate run --template quick      # fix loop with a different review template
+ih iterate validate --list           # list the trusted validation.commands (--json for scripts)
 ih iterate validate "pytest -x"      # run a preconfigured validation command; prints allowed / reject_reason / exit_code
+ih iterate validate "pytest -x" --timeout-ms 300000   # bounded run; a timed-out command's group is killed
 ih iterate resume                    # resume the last session in the REPL
 ih iterate resume --run              # headless: continue the last run from its checkpoint
 ih iterate sessions                  # list saved sessions (--limit N, --json), then `ih iterate resume --session <id>`
@@ -396,7 +398,7 @@ ih iterate hook install   # managed pre-commit hook: 1-round changed-only gate
 
 `ih web serve` starts a loopback-only console (`--project <root>` to pin a
 project, `--no-browser` for servers). Pages: Dashboard, Runs timeline, Trend,
-**Run diff**, **Gate**, **Schedules**, **Capabilities**, **自检 (doctor)**,
+**Run diff**, **Gate**, **Schedules**, **Capabilities**, **验证 (validation)**, **自检 (doctor)**,
 **审计 (audit)**, **记忆 (memory)**, **生命周期钩子 (hooks)**, **权限 (permissions)**, **防御守卫 (defense)**, Workspaces, **Team**, Checkpoints,
 Budget & Rate, Config, Reports. The **Trend**
 page (`g t` shortcut) renders the same per-run new/fixed/regressed history and
@@ -449,6 +451,17 @@ each broken loader or MCP config with a copyable remedy — a missing executable
 or malformed URL is visible here before a live run turns it into a failed call.
 It is read-only and network-free: no MCP server is started and no model or tool
 is invoked.
+
+The **验证** page (`g l`) is the console's half of `ih iterate validate`: the
+exact-match trusted command inventory, grouped as configured, with a filter and
+a per-run timeout. Running a command asks for confirmation, executes it against
+the selected project root, shows stdout/stderr with a bounded tail, and marks a
+truncated stream instead of pretending the output is complete. A rejected
+command is reported as rejected (with the remedy) rather than as a failing test
+suite, and every attempt is written to the audit journal. The server holds one
+run at a time and answers a second request with the running command, so two
+tabs cannot race a build against the same worktree. The page never becomes a
+remote shell: only commands already listed in `validation.commands` can run.
 
 The **自检** page (`g k`) is the console's half of `ih doctor`: a deterministic,
 network-free report of the local machine's readiness — interpreter floor,
@@ -534,7 +547,7 @@ invariant command, invokes a model or writes config.
 - **Token budget enforcement** — `token_budget` caps the whole run at the engine level (hard-stop + closing report); `iterate_review(operation="aggregate", dimension_usage=…, dimension_usage_io=…)` audits per-dimension usage, relays reviewer-reported totals into the engine cost meter — dimensions reporting an input/output split bill at exact prices, bare totals at the blended price — and steers the next round away from exhausted dimensions.
 - **Per-dimension resources** — `dimension_resources` in `iterate.config.yaml` sets per-dimension `model` / `concurrency` (1–8) / `token_budget` — a strong model for security, a fast one for style-tests; the plan carries them into every reviewer spawn.
 - **Threshold gates** — `thresholds.max_critical` / `max_high` / `max_medium` / `max_low` (global or per dimension) cap finding counts in the final report — a violation flips the verdict to `needs_revision` and fails the `ih iterate report` exit code (`threshold gate: FAIL`).
-- **CLI validation runner** — `ih iterate validate "<command>"` runs a preconfigured validation command as a one-off from the shell and prints `allowed` / `reject_reason` / `exit_code` — ideal for scripting defensive pre/post-checks in CI, the same runner the tools layer invokes.
+- **CLI validation runner** — `ih iterate validate --list` shows the trusted `validation.commands` inventory (with group, `--json`, and malformed-entry problems), and `ih iterate validate "<command>" [--timeout-ms N] [--json]` runs an exact match as a one-off from the shell — ideal for scripting defensive pre/post-checks in CI, the same runner the tools layer invokes. The runner caps captured output while the command is still running (a chatty build cannot exhaust memory) and kills the whole process group on timeout, so a spawned test process cannot outlive the call. The WebUI **验证** page (`g l`) is the console side of the same inventory and runner.
 - **Session listing** — `ih iterate sessions` lists saved sessions (summary / model / timestamp / message count, `--limit` / `--json`) then `ih iterate resume --session <id>` picks one up — no need to remember which run was which.
 - **Review templates** — `--template` on `review` / `run` (and editable prompt presets) switches between `standard` (default), `strict` (conservative, safety-first) and `quick` (impact-only) review prompts per invocation.
 

@@ -31,6 +31,7 @@ import Memory from "./pages/Memory";
 import Hooks from "./pages/Hooks";
 import Defense from "./pages/Defense";
 import Permissions from "./pages/Permissions";
+import Validation from "./pages/Validation";
 
 const NAV_ITEMS = [
   { to: "/", label: "仪表盘", end: true },
@@ -46,6 +47,7 @@ const NAV_ITEMS = [
   { to: "/gate", label: "判定闸", end: false },
   { to: "/schedules", label: "定时任务", end: false },
   { to: "/capabilities", label: "能力清单", end: false },
+  { to: "/validation", label: "验证", end: false },
   { to: "/doctor", label: "自检", end: false },
   { to: "/audit", label: "审计", end: false },
   { to: "/memory", label: "记忆", end: false },
@@ -69,6 +71,7 @@ const G_BUFFER_ROUTES: Record<string, string> = {
   j: "/gate",
   s: "/schedules",
   n: "/capabilities",
+  l: "/validation",
   k: "/doctor",
   u: "/audit",
   m: "/memory",
@@ -257,6 +260,7 @@ export default function App(): React.JSX.Element {
             <Route path="/gate" element={<Gate />} />
             <Route path="/schedules" element={<Schedules />} />
             <Route path="/capabilities" element={<Capabilities />} />
+            <Route path="/validation" element={<Validation />} />
             <Route path="/doctor" element={<Doctor />} />
             <Route path="/audit" element={<Audit />} />
             <Route path="/memory" element={<Memory />} />

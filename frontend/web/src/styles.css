@@ -2024,3 +2024,46 @@ button.chip:hover {
   cursor: pointer;
   font-size: 13px;
 }
+
+/* ---- trusted validation (design §17.3 P18) ---- */
+.validation-toolbar {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.validation-timeout {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.validation-timeout select {
+  width: auto;
+  min-width: 150px;
+}
+.validation-output {
+  margin-top: 12px;
+}
+.validation-output-head {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+.validation-pre {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 360px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

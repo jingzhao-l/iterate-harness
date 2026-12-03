@@ -40,6 +40,8 @@ import type {
   TimelineEntry,
   TrendReport,
   TriageDecision,
+  ValidationRunView,
+  ValidationView,
   WorkspaceView,
 } from "./types";
 
@@ -780,6 +782,25 @@ export const api = {
     request<OperationResult>(
       `/runs/findings/triage${buildQuery(projectRoot, { confirm: "true" })}`,
       { method: "DELETE" },
+    ),
+
+  // Trusted validation: the same exact-match inventory the CLI lists. The
+  // read is safe to poll; the run is mutating (spawns a project process), so
+  // it always carries the secondary-confirm flag and is audited server-side.
+  validation: (projectRoot?: string): Promise<ValidationView> =>
+    request<ValidationView>(`/validation${buildQuery(projectRoot)}`),
+
+  runValidation: (
+    command: string,
+    timeoutMs: number,
+    projectRoot?: string,
+  ): Promise<ValidationRunView> =>
+    request<ValidationRunView>(
+      `/validation/run${buildQuery(projectRoot, { confirm: "true" })}`,
+      {
+        method: "POST",
+        body: JSON.stringify({ command, timeout_ms: timeoutMs }),
+      },
     ),
 };
 

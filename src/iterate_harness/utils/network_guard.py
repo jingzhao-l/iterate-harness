@@ -36,11 +36,16 @@ async def ensure_public_http_url(url: str) -> None:
     """Reject loopback, private-network, and other non-public HTTP targets."""
     validate_http_url(url)
     parsed = urlparse(url)
-    assert parsed.hostname is not None  # covered by validate_http_url
+    hostname = parsed.hostname
+    if hostname is None:
+        # Unreachable after ``validate_http_url`` today, but a hard failure is
+        # required here: resolving ``None`` would either crash lower down or
+        # skip the public-address check entirely.
+        raise NetworkGuardError("URL must include a host")
     port = parsed.port or _DEFAULT_PORTS[parsed.scheme]
-    addresses = await _resolve_host_addresses(parsed.hostname, port)
+    addresses = await _resolve_host_addresses(hostname, port)
     if not addresses:
-        raise NetworkGuardError(f"target host did not resolve: {parsed.hostname}")
+        raise NetworkGuardError(f"target host did not resolve: {hostname}")
 
     blocked = sorted({str(address) for address in addresses if not address.is_global})
     if blocked:

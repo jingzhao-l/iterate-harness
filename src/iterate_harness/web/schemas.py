@@ -1001,6 +1001,60 @@ class DefenseJournalView(BaseModel):
     entries: list[DefenseEvent] = Field(default_factory=list)
 
 
+class ValidationCommandView(BaseModel):
+    """One trusted command as written in ``validation.commands``."""
+
+    group: str
+    command: str
+
+
+class ValidationView(BaseModel):
+    """Trusted validation inventory for one project (design §17.3 P18).
+
+    Shared by ``ih iterate validate --list`` and ``GET /api/v1/validation``.
+    ``source`` is ``override`` when ``iterate.config.yaml`` was loaded and
+    ``defaults`` when the project has no config; ``reason`` explains an empty
+    inventory so the console can show the fix instead of a blank table.
+    """
+
+    project_root: str
+    generated_at: str
+    source: str
+    configured: bool
+    reason: str = ""
+    commands: list[ValidationCommandView] = Field(default_factory=list)
+    problems: list[str] = Field(default_factory=list)
+
+
+class ValidationRunRequest(BaseModel):
+    """Run one trusted command; ``timeout_ms`` bounds wall-clock execution."""
+
+    command: str = Field(..., min_length=1)
+    timeout_ms: int = Field(120_000, ge=100, le=600_000)
+
+
+class ValidationRunView(BaseModel):
+    """Structured outcome of a console validation run.
+
+    ``outcome`` is ``passed`` / ``failed`` / ``timeout`` / ``rejected`` — the
+    same classifier the CLI prints, so a rejected command is never mistaken
+    for a failing test suite. ``truncated`` says the captured output hit the
+    server cap and is necessarily incomplete.
+    """
+
+    project_root: str
+    command: str
+    allowed: bool
+    outcome: str
+    exit_code: int
+    timed_out: bool
+    duration_ms: int
+    stdout: str
+    stderr: str
+    reject_reason: str | None = None
+    truncated: bool = False
+
+
 __all__ = [
     "AgentRow",
     "AgentsView",
@@ -1053,6 +1107,10 @@ __all__ = [
     "StopStatus",
     "StatusResponse",
     "TimelineEntry",
+    "ValidationCommandView",
+    "ValidationRunRequest",
+    "ValidationRunView",
+    "ValidationView",
     "WaitingKind",
     "WorkspaceRemoveRequest",
     "WorkspaceView",

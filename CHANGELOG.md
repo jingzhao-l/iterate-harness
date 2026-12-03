@@ -2,6 +2,25 @@
 
 All notable changes to iterate-harness should be recorded in this file.
 
+## [2.29.0] - 2026-12-03
+
+**版本判断：minor。** 新增一个用户可感知能力（可信校验命令清单 + 控制台执行，配套 CLI 参数与 WebUI 页面/API），并修复三处运行时缺陷；既有命令、参数含义、API 形状与数据格式均不破坏（`--list/--json/--timeout-ms` 是新增选项，`/api/v1/validation*` 是新增路由），按加法语义判为 minor。
+
+- **控制台第一次能列出并运行可信验证命令。** 引擎一直知道项目信任哪些命令（`validation.commands` 的精确匹配集合），`ih iterate validate` 也能执行，但操作台既看不到清单也跑不了：用户必须离开运行页、找到终端、凭记忆敲一条精确命令，结果还留在终端里。新增 `GET /api/v1/validation`（与 CLI 共用 `list_validation_commands`，按分组返回命令、配置来源、空清单原因与畸形条目问题）和 `POST /api/v1/validation/run`（`confirm=true`、超时上限、运行审计）；新增 WebUI **验证**页（快捷键 `g l`）——分组表格、筛选、逐次超时、二次确认、stdout/stderr 尾部、截断标记、拒绝原因与最近一次运行摘要。
+- **CLI 清单与脚本化输出。** `ih iterate validate --list [--json]` 列出可信命令（无配置时退出 0 并说明补救，而不是假装清单为空是正常状态）；`--timeout-ms` 为单次运行设定上限；`--json` 输出结构化清单或运行结果（`outcome` / `exitCode` / `timedOut` / `truncated` / `rejectReason`）。退出码保持脚本友好：0 通过或列清单、1 拒绝/失败/超时、2 缺少命令或 `--list` 与命令混用，并给出下一步指引。
+- **修复：校验超时只杀 shell，子进程继续存活。** 旧实现对 `shell=True` 的直接子进程调 `kill()`，真正跑测试/构建的孙进程会活过超时，继续占用端口、写文件或吞 CPU。现在 POSIX 上以独立 session 启动并用 `os.killpg(..., SIGKILL)` 清理整个进程组；Windows 回退为终止直接进程。回归测试真实派生子进程，验证超时后它不会再写文件。
+- **修复：输出上限只在执行后截断。** 旧实现先把完整输出读进内存再截断，`yes` 或超长构建仍可把内存/临时文件撑大。现在用两个有界 daemon `_OutputPump` 在线程里持续读管道、只保留前 N 字节、其余丢弃，子进程永远不会因管道写满而阻塞；超过上限时附加明确的截断标记，CLI/API 都把它作为 `truncated` 暴露。
+- **修复：运行时断言控制流。** `tasks/manager.py`、`iterate/batch.py`、`utils/network_guard.py` 中三处 `assert` 改为显式 `RuntimeError` / `NetworkGuardError`，避免 `python -O` 剥掉断言后把 `None` 传进子进程启动器、把未持久化的 cron 任务当成功返回，或跳过 URL 主机的安全校验。
+- **文档同步。** 中英 README 增加 `validate --list/--json/--timeout-ms` 示例、执行器行为说明与 **验证**页面说明；版本号在 `__init__.py`、`npm/package.json`、`frontend/web/package.json` 与 lock 中同步为 2.29.0。
+
+**核验（本机，2026-12-03）：**
+
+- 端到端（临时项目、真实 CLI + 真实 HTTP/uvicorn）：`ih iterate validate --list` 输出 2 条分组命令，`--list --json` 返回 `configured=true`；精确命令执行退出 0 并输出 `trusted-ok`；带后缀的注入命令被拒绝并退出 1；`--timeout-ms 300` 杀死 sleep 命令并退出 1。真实 HTTP：`GET /api/v1/validation` 返回同一清单；`POST /validation/run` 返回 `passed/0/trusted-ok`；缺少 `confirm` 返回 422；未信任命令返回 `rejected` 且未执行；`.iterate/web-audit.jsonl` 写入 `validation.run`。
+- `pytest tests/ -q` → **3584 passed, 6 skipped**（基线 3545 + 39：校验清单/超时/截断/进程组 6、CLI 10、Web 路由 11、断言修复 3、网络守卫 5，另含随功能补充的边界用例）。
+- `ruff check src tests` → All checks passed；`mypy src` → Success: no issues found in 293 source files。
+- 前端 `vitest run` → **20 files / 205 tests passed**（新增校验辅助函数 16 条）；`tsc --noEmit` 通过；`vite build` 成功（91 modules，448.56 kB JS / 28.41 kB CSS）。
+- npm 包装器 `node --test test/bootstrap.test.js` → **68 passed**。
+
 ## [2.28.0] - 2026-11-29
 
 **版本判断：minor。** 新增一个 WebUI 能力（跨进程控制路由 + Dashboard 面板），并修复一个 CLI 崩溃；既有命令、参数、API 形状与数据格式均不动（`/api/v1/control/*` 是新增路由，`iterate/control.py` 的文件协议完全复用），按加法语义判为 minor。

@@ -97,6 +97,16 @@ class TestInstallSchedule:
             iterate_batch.install_schedule(cwd="/tmp", schedule="0 9 * * *", timeout=timeout)
         assert load_cron_jobs() == []
 
+    def test_missing_persisted_job_is_a_hard_error(self, isolated_registry, monkeypatch):
+        # A registry write that silently disappears must not return None to a
+        # caller that expects the persisted job (and must not be an assert,
+        # which ``python -O`` strips).
+        monkeypatch.setattr(
+            "iterate_harness.services.cron.get_cron_job", lambda *_: None
+        )
+        with pytest.raises(RuntimeError, match="was not persisted"):
+            iterate_batch.install_schedule(cwd="/tmp", schedule="0 9 * * *")
+
     def test_install_upserts_and_removes(self, isolated_registry):
         job = iterate_batch.install_schedule(
             cwd="/repo", schedule="0 9 * * 1-5", ref="origin/main", rounds=2

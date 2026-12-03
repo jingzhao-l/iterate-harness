@@ -102,7 +102,14 @@ def install_schedule(
         }
     )
     stored = get_cron_job(ITERATE_CRON_JOB_NAME)
-    assert stored is not None  # upsert just wrote it
+    if stored is None:
+        # ``upsert_cron_job`` reports success by writing the registry, so an
+        # unreadable job here means the registry write silently failed (or a
+        # concurrent removal won). Surface that instead of returning None to a
+        # caller that expects the persisted job.
+        raise RuntimeError(
+            f"scheduled job {ITERATE_CRON_JOB_NAME!r} was not persisted"
+        )
     return stored
 
 
