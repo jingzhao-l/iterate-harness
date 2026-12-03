@@ -2,6 +2,13 @@
 
 All notable changes to iterate-harness should be recorded in this file.
 
+## [2.29.2] - 2026-12-03
+
+**版本判断：patch。** 仅升级终端前端的传递依赖并更新 lock，不新增命令、参数、API 或页面。
+
+- **修复：终端前端 `ws` 8.21.3 → 8.23.1（安全）。** 解决 Dependabot high 告警 GHSA-37g9-w4hg-h9qr（`ws` 对自动 pong 响应无界增长导致内存耗尽 DoS，修复版本 8.23.0）。`frontend/terminal` 经 `npm audit fix` 在 `ink` 的 `^8.18.0` 范围内升级并更新 lock；`npm audit` 0 vulnerabilities、`tsc --noEmit` 通过。
+- **验证。** 版本号在 `__init__.py`、`npm/package.json`、`frontend/web/package.json` 与 lock 中同步为 2.29.2；后端与前端测试按 2.29.1 同口径重跑通过。
+
 ## [2.29.1] - 2026-12-03
 
 **版本判断：patch。** 仅升级一个前端运行时依赖并重新构建产物，不新增命令、参数、API 或页面，按修复语义判为 patch。
