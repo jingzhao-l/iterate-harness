@@ -5,8 +5,13 @@ import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, downloadReport } from "../api";
 import { downloadTextFile } from "../download";
+import { REPORT_GENERATE_OPTIONS, reportGenerateMessage } from "../reportGenerate";
 import { useWebUi } from "../store";
-import type { ReportPreview, ReportView } from "../types";
+import type {
+  ReportGenerateKind,
+  ReportPreview,
+  ReportView,
+} from "../types";
 
 export function formatSize(bytes: number): string {
   if (bytes >= 1_048_576) return `${(bytes / 1_048_576).toFixed(2)} MB`;
@@ -27,6 +32,11 @@ export default function Reports(): React.JSX.Element {
   // Name of the artifact currently being downloaded (row buttons and the
   // preview header share this so a double click cannot start two saves).
   const [downloading, setDownloading] = useState<string | null>(null);
+  // Artifact kind currently being generated from the decision log. One at a
+  // time: each generation rewrites a canonical filename, and overlapping
+  // writes would race.
+  const [generating, setGenerating] = useState<ReportGenerateKind | null>(null);
+  const [generateError, setGenerateError] = useState<string | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const pushToast = useWebUi((state) => state.pushToast);
   const projectRoot = useWebUi((state) => state.projectRoot);
@@ -87,6 +97,29 @@ export default function Reports(): React.JSX.Element {
     [projectRoot, pushToast],
   );
 
+  // Render a fresh artifact from the current decision log, then refresh the
+  // list and preview it. Before this the page could only open files that a
+  // CLI command had already written.
+  const generate = useCallback(
+    async (kind: ReportGenerateKind): Promise<void> => {
+      setGenerating(kind);
+      setGenerateError(null);
+      try {
+        const result = await api.generateReport(kind, projectRoot);
+        pushToast("success", reportGenerateMessage(result));
+        await loadReports();
+        void openPreview(result.name);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        setGenerateError(message);
+        pushToast("error", `生成失败：${message}`);
+      } finally {
+        setGenerating(null);
+      }
+    },
+    [loadReports, openPreview, projectRoot, pushToast],
+  );
+
   // Auto-open a report when arriving with ?name= (e.g. from the dashboard).
   useEffect(() => {
     const requested = searchParams.get("name");
@@ -99,6 +132,29 @@ export default function Reports(): React.JSX.Element {
     <>
       <h1 className="page-title">报告</h1>
       <p className="page-sub">生成的 HTML / CSV 报告产物与内嵌预览</p>
+
+      <section className="panel reports-generate">
+        <div className="reports-generate-copy">
+          <h2>生成报告</h2>
+          <p className="muted">
+            从当前决策日志生成产物；同名文件会被覆盖（服务端要求二次确认）。
+          </p>
+          {generateError ? <p className="form-error">生成失败：{generateError}</p> : null}
+        </div>
+        <div className="reports-generate-actions">
+          {REPORT_GENERATE_OPTIONS.map((option) => (
+            <button
+              key={option.kind}
+              className="btn"
+              title={option.description}
+              onClick={() => void generate(option.kind)}
+              disabled={generating !== null}
+            >
+              {generating === option.kind ? "生成中…" : option.label}
+            </button>
+          ))}
+        </div>
+      </section>
 
       {loading ? (
         <div className="loading-block">
@@ -115,7 +171,7 @@ export default function Reports(): React.JSX.Element {
         </section>
       ) : reports.length === 0 ? (
         <section className="panel">
-          <p className="empty">暂无报告产物</p>
+          <p className="empty">暂无报告产物；可先在上方生成。</p>
         </section>
       ) : (
         <div className="reports-layout">

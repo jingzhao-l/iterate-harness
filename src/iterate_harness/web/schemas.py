@@ -367,6 +367,81 @@ class ReportView(BaseModel):
     modified: str | None = None
 
 
+class ReportGenerateRequest(BaseModel):
+    """Request body for generating a report artifact from the WebUI.
+
+    The Reports page could only list/download artifacts that some CLI command
+    had already written. Generating them on demand closes that gap: the same
+    renderers the CLI uses (``report.html`` / ``replay.html`` / ``report.csv``)
+    are invoked against the project's current decision log, then the new file
+    appears in the list without leaving the console.
+    """
+
+    kind: Literal["html", "replay", "csv"] = "html"
+
+
+class ReportGenerateResponse(BaseModel):
+    """Result of generating one report artifact."""
+
+    status: OperationStatus = "ok"
+    kind: str
+    name: str
+    path: str
+    size: int
+    modified: str | None = None
+    message: str = ""
+
+
+# ---------------------------------------------------------------------------
+# Start preflight (design §18.3 launch dialog)
+# ---------------------------------------------------------------------------
+
+
+PreflightStatus = Literal["ok", "warn", "block"]
+"""One readiness check's outcome. ``block`` prevents launch; ``warn`` is
+informational and still allows launch."""
+
+
+class PreflightCheck(BaseModel):
+    """One readiness check shown before launching an iterate loop."""
+
+    id: str
+    status: PreflightStatus
+    title: str
+    detail: str = ""
+    remedy: str | None = None
+
+
+class PreflightResponse(BaseModel):
+    """Read-only readiness report for the WebUI launch dialog.
+
+    Before this endpoint the dialog could only fail *after* the operator
+    clicked 启动: a stale run lease, an invalid git ref, a clean worktree, a
+    missing resume checkpoint or missing credentials all surfaced as one
+    opaque 400/409 toast. The preflight answers the same questions up front
+    and names the exact remedy for each blocker, so the operator can fix the
+    environment before starting a loop.
+    """
+
+    project_root: str
+    generated_at: str
+    mode: Literal["review", "run", "resume"]
+    changed: bool
+    ref: str
+    permission_mode: str
+    ok: bool = True
+    blockers: int = 0
+    warnings: int = 0
+    goal: str = ""
+    rounds: int = 0
+    config_source: str = "defaults"
+    changed_file_count: int = 0
+    changed_files: list[str] = Field(default_factory=list)
+    active_run: dict[str, Any] | None = None
+    driver: dict[str, Any] | None = None
+    checks: list[PreflightCheck] = Field(default_factory=list)
+
+
 class WorkspaceView(BaseModel):
     """A workspace entry on the Workspaces page (design §17.3 P4)."""
 
@@ -1096,6 +1171,11 @@ __all__ = [
     "MemoryProblem",
     "MemoryView",
     "OperationResult",
+    "PreflightCheck",
+    "PreflightResponse",
+    "PreflightStatus",
+    "ReportGenerateRequest",
+    "ReportGenerateResponse",
     "ReportView",
     "RunDriver",
     "RunState",

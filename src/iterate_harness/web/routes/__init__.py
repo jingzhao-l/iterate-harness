@@ -6,7 +6,7 @@ Each route module defines one or more route functions registered in
 
 from __future__ import annotations
 
-from . import agents, audit, capabilities, chat, checkpoints, config, control, defense, doctor, gate, hooks, memory, permissions, reports, runs, schedules, status, trend, validation, workspaces
+from . import agents, audit, capabilities, chat, checkpoints, config, control, defense, doctor, gate, hooks, memory, permissions, preflight, reports, runs, schedules, status, trend, validation, workspaces
 
 __all__ = [
     "agents",
@@ -22,6 +22,7 @@ __all__ = [
     "hooks",
     "memory",
     "permissions",
+    "preflight",
     "reports",
     "runs",
     "schedules",

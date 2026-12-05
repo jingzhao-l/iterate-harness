@@ -98,3 +98,54 @@ def test_no_findings_yields_zero_counts_and_empty_preview(tmp_path: Path):
     assert summary is not None
     assert summary["severity"] == {"critical": 0, "high": 0, "medium": 0, "low": 0}
     assert summary["preview"] == []
+
+
+def test_checkpoint_severity_is_case_normalized(tmp_path: Path):
+    # Producers are not consistent about case. The checkpoint path used the
+    # raw value as a bucket key, so "HIGH" / "Critical" were silently dropped.
+    findings = [
+        {"severity": "HIGH", "file": "a.py", "dimension": "security", "summary": "x"},
+        {"severity": "Critical", "file": "b.py", "dimension": "security", "summary": "y"},
+        {"severity": " medium ", "file": "c.py", "dimension": "style", "summary": "z"},
+    ]
+    _write_entries(
+        tmp_path,
+        [
+            {
+                "timestamp": "t0",
+                "round": 1,
+                "type": "review_result",
+                "data": {"findings": findings},
+            },
+        ],
+    )
+    _save_ckpt(tmp_path, total=3)
+
+    summary = summarize_last_run(str(tmp_path))
+    assert summary is not None
+    assert summary["severity"] == {"critical": 1, "high": 1, "medium": 1, "low": 0}
+    assert [p["severity"] for p in summary["preview"]] == ["high", "critical", "medium"]
+
+
+def test_report_preview_severity_is_case_normalized(tmp_path: Path):
+    _write_entries(
+        tmp_path,
+        [
+            {
+                "timestamp": "t0",
+                "round": 1,
+                "type": "report",
+                "data": {
+                    "verdict": "pass",
+                    "findings": [
+                        {"severity": "HIGH", "file": "a.py", "dimension": "security", "summary": "x"}
+                    ],
+                },
+            },
+        ],
+    )
+
+    summary = summarize_last_run(str(tmp_path))
+    assert summary is not None
+    assert summary["severity"]["high"] == 1
+    assert summary["preview"][0]["severity"] == "high"

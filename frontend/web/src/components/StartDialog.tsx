@@ -4,10 +4,12 @@
 // Application modal: Escape closes, focus is trapped + restored, Enter submits
 // (wrapped in a <form>), and the mode options carry aria-pressed state.
 
-import { useMemo, useState } from "react";
-import type { StartRequest } from "../types";
+import { useEffect, useMemo, useState } from "react";
+import type { PreflightResponse, StartRequest } from "../types";
 import { api } from "../api";
+import { preflightCanStart } from "../preflight";
 import { useWebUi } from "../store";
+import { PreflightPanel } from "./PreflightPanel";
 import { useDialog } from "./useDialog";
 
 interface StartDialogProps {
@@ -77,6 +79,10 @@ export function StartDialog({ onClose, onStarted }: StartDialogProps): React.JSX
   >("default");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [preflight, setPreflight] = useState<PreflightResponse | null>(null);
+  const [preflightLoading, setPreflightLoading] = useState(false);
+  const [preflightError, setPreflightError] = useState<string | null>(null);
+  const [preflightNonce, setPreflightNonce] = useState(0);
   const pushToast = useWebUi((state) => state.pushToast);
   const setChatStatus = useWebUi((state) => state.setChatStatus);
   const projectRoot = useWebUi((state) => state.projectRoot);
@@ -94,6 +100,65 @@ export function StartDialog({ onClose, onStarted }: StartDialogProps): React.JSX
     return null;
   }, [mode, changed, ref]);
 
+  // Ask the server for a readiness report whenever the launch parameters
+  // change. The 250ms debounce keeps typing in the ref field from shelling
+  // out to git on every keystroke; a manual 重新检查 button forces a refresh
+  // after the operator fixes something outside the dialog.
+  useEffect(() => {
+    let cancelled = false;
+    if (mode !== "resume" && changed && refError) {
+      // Client-side validation already explains the problem; do not send a
+      // request the server would reject with the same message.
+      setPreflight(null);
+      setPreflightLoading(false);
+      return () => {
+        cancelled = true;
+      };
+    }
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      setPreflightLoading(true);
+      setPreflightError(null);
+      api
+        .preflight(
+          {
+            mode,
+            changed: mode === "resume" ? false : changed,
+            ref: ref.trim() || "HEAD",
+            permission_mode: permissionMode,
+          },
+          projectRoot,
+        )
+        .then((result) => {
+          if (!cancelled) setPreflight(result);
+        })
+        .catch((probeError: unknown) => {
+          if (cancelled) return;
+          setPreflight(null);
+          setPreflightError(
+            probeError instanceof Error ? probeError.message : String(probeError),
+          );
+        })
+        .finally(() => {
+          if (!cancelled) setPreflightLoading(false);
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    mode,
+    changed,
+    ref,
+    permissionMode,
+    projectRoot,
+    refError,
+    preflightNonce,
+  ]);
+
+  const startBlocked = !preflightCanStart(preflight);
+
   // "changed"/"ref" only apply to review/run (the diff baseline for a
   // changed-only pass). "resume" continues from the last checkpoint, so those
   // options are meaningless there: switching into resume hides them and
@@ -104,7 +169,7 @@ export function StartDialog({ onClose, onStarted }: StartDialogProps): React.JSX
   };
 
   const handleStart = async (): Promise<void> => {
-    if (busy || refError) return;
+    if (busy || refError || startBlocked) return;
     setBusy(true);
     setError(null);
     try {
@@ -144,7 +209,7 @@ export function StartDialog({ onClose, onStarted }: StartDialogProps): React.JSX
   return (
     <div className="modal-backdrop" onClick={busy ? undefined : onClose}>
       <form
-        className="modal"
+        className="modal modal-wide"
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -228,12 +293,23 @@ export function StartDialog({ onClose, onStarted }: StartDialogProps): React.JSX
 
         {error && <p className="form-error">{error}</p>}
 
+        <PreflightPanel
+          preflight={preflight}
+          loading={preflightLoading}
+          error={preflightError}
+          onRefresh={() => setPreflightNonce((value) => value + 1)}
+        />
+
         <div className="actions" style={{ marginTop: 16 }}>
           <button type="button" className="btn" onClick={onClose} disabled={busy}>
             取消
           </button>
-          <button type="submit" className="btn primary" disabled={busy || refError !== null}>
-            {busy ? "启动中…" : "启动"}
+          <button
+            type="submit"
+            className="btn primary"
+            disabled={busy || refError !== null || startBlocked}
+          >
+            {busy ? "启动中…" : startBlocked ? "存在阻塞项" : "启动"}
           </button>
         </div>
       </form>

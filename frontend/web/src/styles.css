@@ -2067,3 +2067,191 @@ button.chip:hover {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* ---- start preflight (design §18.3) ---- */
+.modal-wide {
+  width: 560px;
+  max-height: 92vh;
+  overflow-y: auto;
+}
+
+.preflight-panel {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+.preflight-panel.block {
+  border-color: var(--critical);
+}
+
+.preflight-panel.warn {
+  border-color: var(--medium);
+}
+
+.preflight-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.preflight-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--heading);
+}
+
+.preflight-loading,
+.preflight-error {
+  margin: 6px 0;
+  font-size: 12px;
+}
+
+.preflight-summary {
+  margin: 4px 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.preflight-summary.ok {
+  color: #15803d;
+}
+
+.preflight-summary.warn {
+  color: var(--medium);
+}
+
+.preflight-summary.block {
+  color: var(--critical);
+}
+
+.preflight-checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.preflight-check {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 12px;
+}
+
+.preflight-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  margin-top: 4px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+
+.preflight-dot.ok {
+  background: #16a34a;
+}
+
+.preflight-dot.warn {
+  background: var(--medium);
+}
+
+.preflight-dot.block {
+  background: var(--critical);
+}
+
+.preflight-check-body {
+  min-width: 0;
+}
+
+.preflight-check-title {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  color: var(--text);
+  font-weight: 500;
+}
+
+.preflight-status {
+  flex: 0 0 auto;
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+.preflight-status.ok {
+  border-color: #16a34a;
+  color: #15803d;
+}
+
+.preflight-status.warn {
+  border-color: var(--medium);
+  color: var(--medium);
+}
+
+.preflight-status.block {
+  border-color: var(--critical);
+  color: var(--critical);
+}
+
+.preflight-check-detail {
+  margin-top: 2px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.preflight-remedy {
+  margin-top: 3px;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+
+.preflight-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--text-soft);
+}
+
+.preflight-files {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+}
+
+/* ---- report generation (design §17.3 P7) ---- */
+.reports-generate {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+
+.reports-generate-copy h2 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+
+.reports-generate-copy p {
+  margin: 0;
+  font-size: 12px;
+}
+
+.reports-generate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

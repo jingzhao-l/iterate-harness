@@ -379,7 +379,7 @@ ih iterate hook install   # managed pre-commit hook: 1-round changed-only gate
 ### Reports & integration
 
 - **Convergence dashboard** — live React TUI panel: per-round findings trend, per-dimension counts with per-dimension USD estimates, running metered cost, converged badge.
-- **CI / PR mode** — `ih iterate report --github --fail-on high` turns the final report into GitHub Actions annotations with a severity-based exit-code gate for PRs; `--pr` posts (and on later runs UPDATES) a Markdown report comment via the gh CLI (marker lookup paginates, so giant PRs stay idempotent); `--github-summary` appends the same Markdown report to `$GITHUB_STEP_SUMMARY` (auto-enabled when GitHub sets it, `--no-github-summary` opts out) so the run summary is visible without a PR — every failure mode degrades gracefully, never breaking the exit-code policy. The WebUI **Reports** page can download any artifact (including multi-megabyte HTML reports that are too large for inline preview).
+- **CI / PR mode** — `ih iterate report --github --fail-on high` turns the final report into GitHub Actions annotations with a severity-based exit-code gate for PRs; `--pr` posts (and on later runs UPDATES) a Markdown report comment via the gh CLI (marker lookup paginates, so giant PRs stay idempotent); `--github-summary` appends the same Markdown report to `$GITHUB_STEP_SUMMARY` (auto-enabled when GitHub sets it, `--no-github-summary` opts out) so the run summary is visible without a PR — every failure mode degrades gracefully, never breaking the exit-code policy. The WebUI **Reports** page can download any artifact (including multi-megabyte HTML reports that are too large for inline preview) and generate `report.html` / `replay.html` / `report.csv` from the current decision log on demand.
 - **HTML single-file report** — `ih iterate report --html` renders the run as ONE offline `.html` file: SVG convergence curve, severity/dimension bars, findings table with failure scenarios, and colorized per-fix diffs — share it as a CI artifact.
 - **Decision replay** — `ih iterate log --replay` re-plays the run chronologically with relative timestamps (`[+90s] r1 review_result newFindings=3`) — watch how the loop unfolded like a recording.
 - **Changed-only quick review** — `--changed [--ref <ref>]` (CLI + `/iterate review --changed`) pins the whole loop to the git delta: the kickoff, review plan and every reviewer prompt carry the explicit changed-file listing.
@@ -540,6 +540,32 @@ filtered by kind/outcome/tool, paged newest-first and exported as Markdown /
 CSV / JSON. It also gives you the exact `ih defense check` command to run the
 same gate from a terminal. The page is read-only: it never executes an
 invariant command, invokes a model or writes config.
+
+The launch dialog now runs a **read-only preflight** before it lets you start a
+loop. Instead of discovering a problem only after clicking 启动 (a live run, a
+foreign run lease, an invalid git ref, a clean worktree with "changed files
+only" ticked, a missing resume checkpoint, or a missing model credential all
+used to arrive as one opaque 400/409), the dialog asks `GET /api/v1/preflight`
+whenever the mode / scope / ref / permission posture changes. Each concern is
+one structured check with an explicit status (就绪 / 注意 / 阻塞), a detail line
+and, for anything not ready, a copyable remedy; blockers disable 启动 and the
+button says 存在阻塞项, while warnings stay informational. The probe reuses the
+exact engine helpers the real start path uses (`git_scope`, `last_state`,
+`settings`), so the preview cannot drift from what 启动 will do, and it never
+writes to the project.
+
+The **Reports** page can also **generate** artifacts, not just list them. The
+page used to be download-only: a `report.html` / `replay.html` / `report.csv`
+appeared only if some CLI command had already written it, so opening the page
+in a project whose last run predated that command showed an empty list. The new
+**生成报告** panel calls `POST /api/v1/reports/generate` with one of `html` /
+`replay` / `csv`; the route runs the same renderers the CLI uses against the
+current decision log, writes the canonical filename under `.iterate/`, and
+returns the new entry so the list refreshes and previews it in place. The write
+overwrites the previous artifact, so it requires the console's usual
+`confirm=true` secondary confirmation and is recorded in the audit journal; an
+empty log is reported as "finish a review/run first" rather than producing an
+empty file.
 
 ### Cost, resources & gates
 

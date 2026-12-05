@@ -28,6 +28,10 @@ import type {
   PermissionCheckInput,
   PermissionCheckView,
   PermissionsView,
+  PreflightQuery,
+  PreflightResponse,
+  ReportGenerateKind,
+  ReportGenerateResult,
   ReportPreview,
   ReportView,
   RunDiffView,
@@ -440,6 +444,33 @@ export const api = {
 
   reports: (projectRoot?: string): Promise<ReportView[]> =>
     request<ReportView[]>(`/reports${buildQuery(projectRoot)}`),
+
+  // Generate a report artifact from the current decision log (the Reports
+  // page used to be download-only). confirm=true is the secondary
+  // confirmation the server requires before overwriting the artifact.
+  generateReport: (
+    kind: ReportGenerateKind,
+    projectRoot?: string,
+  ): Promise<ReportGenerateResult> =>
+    request<ReportGenerateResult>(
+      `/reports/generate${buildQuery(projectRoot, { confirm: "true" })}`,
+      { method: "POST", body: JSON.stringify({ kind }) },
+    ),
+
+  // Read-only launch preflight for the StartDialog: same conflict/ref/resume
+  // rules as POST /chat/start, but surfaced before the click.
+  preflight: (
+    query: PreflightQuery,
+    projectRoot?: string,
+  ): Promise<PreflightResponse> =>
+    request<PreflightResponse>(
+      `/preflight${buildQuery(projectRoot, {
+        mode: query.mode,
+        changed: query.changed ? "true" : "false",
+        ref: query.ref,
+        permission_mode: query.permission_mode,
+      })}`,
+    ),
 
   // Download a report artifact (HTML/CSV) without the inline-preview size cap.
   downloadReport,

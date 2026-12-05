@@ -209,6 +209,18 @@ export interface ReportPreview {
   size: number;
 }
 
+export type ReportGenerateKind = "html" | "replay" | "csv";
+
+export interface ReportGenerateResult {
+  status: "ok";
+  kind: string;
+  name: string;
+  path: string;
+  size: number;
+  modified?: string | null;
+  message: string;
+}
+
 // Workspaces (design §17.3 P4)
 export interface WorkspaceView {
   name: string;
@@ -388,6 +400,47 @@ export interface StartRequest {
   changed: boolean;
   ref: string;
   permission_mode?: PermissionMode;
+}
+
+// Launch preflight (design §18.3). The dialog asks the server to inspect the
+// environment before starting, so blockers (live run, bad ref, clean
+// worktree, missing resume checkpoint, missing credential) are visible and
+// actionable instead of arriving as a failed POST.
+export type PreflightStatus = "ok" | "warn" | "block";
+
+export interface PreflightCheck {
+  id: string;
+  status: PreflightStatus;
+  title: string;
+  detail: string;
+  remedy?: string | null;
+}
+
+export interface PreflightResponse {
+  project_root: string;
+  generated_at: string;
+  mode: StartRequest["mode"];
+  changed: boolean;
+  ref: string;
+  permission_mode: string;
+  ok: boolean;
+  blockers: number;
+  warnings: number;
+  goal: string;
+  rounds: number;
+  config_source: string;
+  changed_file_count: number;
+  changed_files: string[];
+  active_run: Record<string, unknown> | null;
+  driver: Record<string, unknown> | null;
+  checks: PreflightCheck[];
+}
+
+export interface PreflightQuery {
+  mode: StartRequest["mode"];
+  changed: boolean;
+  ref: string;
+  permission_mode: NonNullable<StartRequest["permission_mode"]>;
 }
 
 // Partial hub events (camelCase) used to patch the store live.

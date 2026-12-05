@@ -2,6 +2,23 @@
 
 All notable changes to iterate-harness should be recorded in this file.
 
+## [2.30.0] - 2026-12-05
+
+**版本判断：minor。** 新增两个用户可感知的 WebUI 能力（启动前只读就绪检查 + 报告按需生成），并修复一处摘要缺陷；既有命令、参数、API 形状与数据格式均不动（`/api/v1/preflight`、`/api/v1/reports/generate` 是新增路由），按加法语义判为 minor。
+
+- **启动对话框第一次能在点「启动」前说清能不能跑。** 过去只有点下「启动」之后才会发现问题：已有运行、另一个前端持有运行租约、git ref 非法、工作区干净却勾了「仅审查变更文件」、没有可续跑的检查点、缺少模型凭证——全部表现为一个含糊的 400/409。新增只读 `GET /api/v1/preflight`（`web/preflight.py` + `web/routes/preflight.py`）：复用真实启动路径完全相同的引擎助手（`git_scope` / `last_state` / `settings` / onboarding 漂移 / 运行租约）逐项检查运行、凭证、配置、范围、续跑、知识库与权限姿态，每项返回状态（就绪 / 注意 / 阻塞）+ 说明 + 可复制 remedy。StartDialog 在模式 / 范围 / ref / 权限变化时 250ms 去抖自动检查，也可手动「重新检查」；阻塞项禁用「启动」并把按钮改成「存在阻塞项」，提醒项只作提示。探针绝不启动、停止或写入项目。
+- **报告页第一次能按需生成产物，而不只是下载。** 此前 Reports 页是只读的：`report.html` / `replay.html` / `report.csv` 只有某个 CLI 命令已经写过才会出现，在最近一次运行早于该命令的项目里打开页面只会看到空列表。新增 `POST /api/v1/reports/generate`：用与 CLI 相同的渲染器（`build_html_report` / `build_replay_page` / `render_csv`）针对当前决策日志生成产物，HTML 走原子写、CSV 经临时文件后 `os.replace` 原子替换，返回新条目让列表刷新并在原地预览。写入会覆盖同名产物，因此要求 `confirm=true`（否则 422）并写 `reports.generate` 审计；决策日志为空时返回 400 并提示「先完成一次 review/run」，而不是产出空文件。
+- **修复：checkpoint 摘要把大写 severity 静默丢弃。** `iterate/last_state.py` 的 checkpoint 摘要此前用原始 severity 值做桶键，`HIGH` / `Critical` / ` medium ` 这类值不进任何桶，续跑摘要的严重度分布与 preview 与 report 路径不一致（后者已做 lower）。新增 `_severity_label` 统一 strip + lower，checkpoint 与 report 两条路径的计数和 preview 现在一致；补两条大写 severity 回归测试。
+- **文档同步。** 中英 README 增加启动前检查与报告生成说明并回链路由；`DESIGN-iterate-harness.md` §17.3 P7 增按需生成、§17.4 模块表增 `web/preflight.py` / `web/routes/preflight.py`、§17.4 路由契约增两条、§18.3 增 `/preflight`、文档历史增 v2.30；版本号在 `__init__.py`、`npm/package.json`、`frontend/web/package.json` 与 lock 中同步为 2.30.0。
+
+**核验（本机，2026-12-05）：**
+
+- 端到端（临时 git 项目、真实 uvicorn 服务器 + 真实 HTTP + bearer token）：`GET /api/v1/preflight?mode=review&changed=true&ref=HEAD` 返回 200，`ok=true blockers=0 warnings=1`（缺 ITERATE.md 的提醒），`config_source=override`，`changed_file_count=2`，检查项 `run/auth/config/scope/onboarding/permission` 齐全；缺失项目根返回 404。`POST /api/v1/reports/generate` 依次生成 `report.html`（4308 B）、`replay.html`（8114 B）、`report.csv`（127 B），文件内容与返回一致；缺 `confirm` 返回 422；`GET /api/v1/reports` 列出三份产物；`.iterate/web-audit.jsonl` 记录 `reports.generate`。
+- `pytest tests/ -q` → **3611 passed, 6 skipped**（基线 3584 + 27：preflight 13、报告生成 12、last_state 大写 severity 2）。
+- `ruff check src tests scripts` → All checks passed；`mypy src` → Success: no issues found in 295 source files（基线 293 + 2 个新模块）。
+- 前端 `vitest run` → **22 files / 219 tests passed**（基线 20 files / 205 tests；新增 preflight 10 + reportGenerate 4）；`tsc --noEmit` 通过；`vite build` 成功（94 modules，454.56 kB JS / 30.67 kB CSS）。
+- npm 包装器 `node --test test/bootstrap.test.js` → **68 passed**。
+
 ## [2.29.2] - 2026-12-03
 
 **版本判断：patch。** 仅升级终端前端的传递依赖并更新 lock，不新增命令、参数、API 或页面。

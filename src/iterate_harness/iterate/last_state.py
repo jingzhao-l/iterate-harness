@@ -27,6 +27,18 @@ MAX_PREVIEW_FINDINGS = 3
 _SEVERITY_KEYS = ("critical", "high", "medium", "low")
 
 
+def _severity_label(value: Any) -> str:
+    """Normalize a finding severity for counting and preview.
+
+    Producers are not consistent about case (``HIGH`` / ``High`` / ``high``),
+    and the checkpoint path used the raw value as a dict key, so an uppercase
+    severity was silently dropped from every bucket. Lowercasing here makes
+    the resume summary agree with the report path, which already lowercased
+    for counting.
+    """
+    return str(value or "").strip().lower() or "?"
+
+
 def summarize_last_run(project_root: str) -> dict[str, Any] | None:
     """Summarize the last iterate run; ``None`` when no history.
 
@@ -93,7 +105,7 @@ def _summarize_report(entries: list[DecisionLogEntry], report: DecisionLogEntry)
     severity_counts = {key: 0 for key in _SEVERITY_KEYS}
     findings = _findings_of(report)
     for finding in findings:
-        key = str(finding.get("severity") or "").strip().lower()
+        key = _severity_label(finding.get("severity"))
         if key in severity_counts:
             severity_counts[key] += 1
 
@@ -119,7 +131,7 @@ def _summarize_report(entries: list[DecisionLogEntry], report: DecisionLogEntry)
         "severity": severity_counts,
         "preview": [
             {
-                "severity": str(f.get("severity") or "?"),
+                "severity": _severity_label(f.get("severity")),
                 "file": str(f.get("file") or "?"),
                 "dimension": str(f.get("dimension") or "?"),
                 "summary": str(f.get("summary") or "")[:120],
@@ -148,13 +160,13 @@ def _summarize_checkpoint(
         if entry.type != "review_result":
             continue
         for finding in _findings_of(entry):
-            severity = str(finding.get("severity") or "?")
+            severity = _severity_label(finding.get("severity"))
             if severity in severity_counts:
                 severity_counts[severity] += 1
             all_findings.append(finding)
     preview = [
         {
-            "severity": str(f.get("severity") or "?"),
+            "severity": _severity_label(f.get("severity")),
             "file": str(f.get("file") or "?"),
             "dimension": str(f.get("dimension") or "?"),
             "summary": str(f.get("summary") or "")[:120],
