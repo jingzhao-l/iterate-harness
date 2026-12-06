@@ -2,6 +2,25 @@
 
 All notable changes to iterate-harness should be recorded in this file.
 
+## [2.31.0] - 2026-12-06
+
+**版本判断：minor。** 新增一个用户可感知能力（技能工作台：CLI `ih skills list|show|validate`、两个只读 WebUI 路由、**技能**页与 `ih doctor` 检查），并修复四处技能/插件加载缺陷；既有命令、参数、API 形状与数据格式均不动（新命令与新路由均为新增），按加法语义判为 minor。
+
+- **技能工作台：第一次能看清「哪一份技能真正生效」。** 技能是引擎主要的扩展面，但此前只有扁平的能力清单（名称/描述/路径）和 REPL 的 `/skills` 能看见它们，二者都回答不了自定义技能「不生效」时真正该问的问题：同名用户技能与内置技能谁赢了、被覆盖的那份还剩什么、模型实际读到的文件是什么、某个 SKILL.md 是不是损坏了。新增 `skills/inventory.py`：按运行时**完全相同的层序**（内置 → 用户 → 扩展目录 → 插件）重建 `SkillRegistry`，输出**生效**定义（命令、来源、调用方式、字符数）、被**完全覆盖**的定义、每个查找键的**冲突**（胜者/败者与路径）、frontmatter/编码**问题**、不可达/命令名非法/永远不会被调用的**警告**，以及单技能解析后的元数据与有上限（256 KB）的全文。`ih skills` / `ih skills list|show|validate`、`GET /api/v1/skills`、`GET /api/v1/skills/detail` 与 WebUI **技能**页（`g y`）共用这一份模型，CLI 与页面不会各说各话；搜索覆盖名称/命令/别名/描述/正文，`show` 支持未知名称近似建议，`validate --strict` 是 CI 门禁（0 健康，1 有问题或警告）。页面只读：不执行技能、不调用模型、不创建目录。同一清单进入 `ih doctor` 新增的 `skills` 检查。
+- **修复：BOM/CRLF 让 frontmatter 整体消失。** 带 UTF-8 BOM 或 CRLF 的 SKILL.md（Windows 编辑器常见）此前让解析器看不到开头的 `---` 和结束标记，所有字段被丢弃，描述退化为 `name: foo` 这类伪文本。新增共享的 `split_frontmatter()`（`skills/_frontmatter.py`）统一规范 BOM 与换行，用户技能与插件技能共用；插件加载器不再各自维护一份易漂移的解析器。
+- **修复：只读命令会写项目目录。** `get_project_plugins_dir()` 与额外插件/技能根此前会 `mkdir`，因此 `ih capabilities`、`ih doctor`、WebUI 预检以及任何一次运行时构造都会在未动过的项目里创建 `.iterate-harness/plugins`。现在发现路径只读：缺失目录直接跳过，`get_user_skills_dir()` 仍是唯一在需要时创建目录的入口；补回归测试证明只读命令后项目无副作用。
+- **修复：`SkillRegistry.list_skills()` 仍列出已被完全覆盖的技能。** 当用户技能 `Review` 抢走内置 `review` 的全部查找键后，`/skills`、模型技能目录与能力清单仍把内置 `review` 列为可用，但引擎已无法用任何名字调用它。注册表现在按对象身份保留全部定义，只列出至少仍拥有一个键的定义；部分覆盖（仅别名可达）仍保留并在工作台标注。
+- **修复：一个坏插件 SKILL.md 会中止整份插件。** 插件里单个二进制/乱码 SKILL.md 抛出的 `UnicodeDecodeError` 会让整份插件的技能、命令、agent 与 MCP 配置一起消失。现在逐文件读取并在失败时告警跳过，其余内容照常加载；工作台与 `ih skills validate` 报告被跳过的文件。
+- **文档同步。** 中英 README 增加 `ih skills` 示例、工作台能力说明与 **技能**页（`g y`）段落；`DESIGN-iterate-harness.md` §17.3 增 P19、§17.4 增 `skills/inventory.py` / `skills/_frontmatter.py` / `web/routes/skills.py` 与两条路由契约、文档历史增 v2.31；版本号在 `__init__.py`、`npm/package.json`、`frontend/web/package.json` 与 lock 中同步为 2.31.0。
+
+**核验（本机，2026-12-06）：**
+
+- 端到端（临时项目 + 临时 config、真实 uvicorn 服务器 + 真实 HTTP + bearer token、真实 CLI）：`GET /api/v1/skills` 返回 200，`effective=9 available=10 shadowed=1 conflicts=1 warnings=1`，冲突为 `review: Review(用户) ← review(内置)`；`GET /skills/detail?name=review` 返回生效的用户定义与 73 字符全文；未知名称返回 404 且建议 `review, Review`；无 token 返回 401；`GET /api/v1/doctor` 的 `skills` 检查为 `warn`（「9 个生效技能 · 1 个被完全覆盖」）。同一临时项目上 `ih skills validate --strict` 退出 1 并列出覆盖警告，`ih doctor --json` 的 `skills` 检查为 `warn` 且带 remedy；两次调用后项目内无任何新建文件/目录。
+- `pytest tests/ -q` → **3638 passed, 6 skipped**（基线 3611 + 27：工作台/编码/只读加载/注册表/CLI 19、Web 路由 8）。
+- `ruff check src tests scripts` → All checks passed；`mypy src` → Success: no issues found in 297 source files（基线 295 + 2 个新模块）。
+- 前端 `vitest run` → **23 files / 235 tests passed**（基线 22 files / 219 tests；新增 skills 辅助函数 16 条）；`tsc --noEmit` 通过；`vite build` 成功（96 modules，465.48 kB JS / 30.67 kB CSS）。
+- npm 包装器 `node --test test/bootstrap.test.js` → **68 passed**。
+
 ## [2.30.0] - 2026-12-05
 
 **版本判断：minor。** 新增两个用户可感知的 WebUI 能力（启动前只读就绪检查 + 报告按需生成），并修复一处摘要缺陷；既有命令、参数、API 形状与数据格式均不动（`/api/v1/preflight`、`/api/v1/reports/generate` 是新增路由），按加法语义判为 minor。

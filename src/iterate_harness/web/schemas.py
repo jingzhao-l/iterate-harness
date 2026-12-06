@@ -883,6 +883,96 @@ class MemoryCreateRequest(BaseModel):
     overwrite: bool = False
 
 
+class SkillRow(BaseModel):
+    """One loaded skill definition (design §17.3 skills workbench).
+
+    ``source`` is the loader layer (``bundled`` / ``user`` / ``plugin``), while
+    ``layer`` is the concrete directory layer the definition came from. A row
+    whose ``primary_available`` is false is still reachable, but only through a
+    secondary key (display name or alias) after a partial override.
+    """
+
+    name: str
+    command_name: str = ""
+    display_name: str = ""
+    aliases: list[str] = Field(default_factory=list)
+    description: str = ""
+    source: str = ""
+    source_label: str = ""
+    layer: str = ""
+    layer_label: str = ""
+    path: str = ""
+    base_dir: str = ""
+    user_invocable: bool = False
+    disable_model_invocation: bool = False
+    model: str = ""
+    argument_hint: str = ""
+    invocation: str = ""
+    model_available: bool = True
+    primary_available: bool = True
+    content_chars: int = 0
+    content: str | None = None
+    content_truncated: bool = False
+    shadowed_by: dict[str, str] | None = None
+    primary_shadowed_by: dict[str, str] | None = None
+
+
+class SkillProblem(BaseModel):
+    """A malformed SKILL.md or an advisory finding about a skill."""
+
+    kind: str
+    severity: str = "problem"
+    name: str = ""
+    path: str = ""
+    detail: str = ""
+    remedy: str = ""
+
+
+class SkillConflictSide(BaseModel):
+    """One claimant of a skill lookup key."""
+
+    name: str = ""
+    command_name: str = ""
+    source: str = ""
+    source_label: str = ""
+    path: str = ""
+
+
+class SkillConflict(BaseModel):
+    """A lookup key claimed by more than one definition."""
+
+    key: str
+    winner: SkillConflictSide
+    loser: SkillConflictSide
+
+
+class SkillsView(BaseModel):
+    """Read-only skill inventory and resolution report (design §17.3).
+
+    Shared by ``ih skills`` and ``GET /api/v1/skills``. Counts always describe
+    the whole project; ``query`` / ``source`` only narrow ``skills`` and
+    ``shadowed``, so a filtered table never hides an unrelated problem.
+    """
+
+    project_root: str
+    generated_at: str
+    query: str = ""
+    source: str = ""
+    summary: dict[str, Any] = Field(default_factory=dict)
+    skills: list[SkillRow] = Field(default_factory=list)
+    shadowed: list[SkillRow] = Field(default_factory=list)
+    problems: list[SkillProblem] = Field(default_factory=list)
+    warnings: list[SkillProblem] = Field(default_factory=list)
+    conflicts: list[SkillConflict] = Field(default_factory=list)
+
+
+class SkillDetailView(SkillRow):
+    """One resolved skill plus its content and any findings for its path."""
+
+    effective: bool = True
+    problems: list[SkillProblem] = Field(default_factory=list)
+
+
 class HookDefinitionRow(BaseModel):
     """One registered lifecycle hook (design §17.3 P15)."""
 
@@ -1182,6 +1272,12 @@ __all__ = [
     "RunSummary",
     "SendMessageRequest",
     "SelectOption",
+    "SkillConflict",
+    "SkillConflictSide",
+    "SkillDetailView",
+    "SkillProblem",
+    "SkillsView",
+    "SkillRow",
     "StartRequest",
     "StopAgentResult",
     "StopStatus",

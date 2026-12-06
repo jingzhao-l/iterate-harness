@@ -31,6 +31,41 @@ def optional_frontmatter_str(value: Any) -> str | None:
     return None
 
 
+def split_frontmatter(content: str) -> tuple[dict[str, Any], str]:
+    """Split a leading YAML frontmatter block from *content*.
+
+    Handles the two encoding shapes that used to make every frontmatter field
+    disappear and fall back to ``"name: foo"``-style pseudo-descriptions:
+
+    * a UTF-8 BOM (Notepad and several editors write one), which made the first
+      line ``"\ufeff---"`` instead of ``"---"``;
+    * CRLF line endings (a Windows checkout or an editor that preserves them),
+      which made the closing marker ``"\r\n---\r\n"`` invisible to a parser
+      looking for ``"\n---\n"``.
+
+    Returns ``(frontmatter, body)``. When no parseable frontmatter is present
+    the original content is returned unchanged, so callers can still fall back
+    to the body/heading heuristics.
+    """
+    normalized = content[1:] if content.startswith("\ufeff") else content
+    normalized = normalized.replace("\r\n", "\n").replace("\r", "\n")
+    if not normalized.startswith("---\n"):
+        return {}, content
+    end_index = normalized.find("\n---\n", 4)
+    if end_index == -1:
+        return {}, content
+    raw = normalized[4:end_index]
+    body = normalized[end_index + len("\n---\n") :]
+    try:
+        metadata = yaml.safe_load(raw)
+    except yaml.YAMLError:
+        logger.debug("Failed to parse YAML frontmatter")
+        return {}, content
+    if not isinstance(metadata, dict):
+        return {}, content
+    return metadata, body
+
+
 def parse_skill_metadata(
     default_name: str,
     content: str,
@@ -47,25 +82,16 @@ def parse_skill_metadata(
     """
     name = default_name
     description = ""
-    frontmatter: dict[str, Any] = {}
+    frontmatter, _body = split_frontmatter(content)
+    if frontmatter:
+        val = frontmatter.get("name")
+        if isinstance(val, str) and val.strip():
+            name = val.strip()
+        val = frontmatter.get("description")
+        if isinstance(val, str) and val.strip():
+            description = val.strip()
+
     lines = content.splitlines()
-
-    if content.startswith("---\n"):
-        end_index = content.find("\n---\n", 4)
-        if end_index != -1:
-            try:
-                metadata = yaml.safe_load(content[4:end_index])
-                if isinstance(metadata, dict):
-                    frontmatter = metadata
-                    val = metadata.get("name")
-                    if isinstance(val, str) and val.strip():
-                        name = val.strip()
-                    val = metadata.get("description")
-                    if isinstance(val, str) and val.strip():
-                        description = val.strip()
-            except yaml.YAMLError:
-                logger.debug("Failed to parse YAML frontmatter for skill %s", default_name)
-
     if not description:
         for line in lines:
             stripped = line.strip()

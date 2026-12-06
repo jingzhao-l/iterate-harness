@@ -14,8 +14,6 @@ from pathlib import Path
 from pydantic import ValidationError
 from typing import Any, Iterable
 
-import yaml  # type: ignore[import-untyped]  # PyYAML ships no stubs in this env
-
 from iterate_harness.config.paths import get_config_dir
 from iterate_harness.config.settings import Settings
 from iterate_harness.coordinator.agent_definitions import (
@@ -47,10 +45,14 @@ def get_user_plugins_dir() -> Path:
 
 
 def get_project_plugins_dir(cwd: str | Path) -> Path:
-    """Return the project plugin directory."""
-    path = Path(cwd).resolve() / ".iterate-harness" / "plugins"
-    path.mkdir(parents=True, exist_ok=True)
-    return path
+    """Return the project plugin directory (without creating it).
+
+    Plugin discovery is read-only: ``ih capabilities``, ``ih doctor``, the
+    WebUI preflight and a normal runtime construction all call this. Creating
+    ``.iterate-harness/plugins`` on every one of those made a "read-only"
+    inventory write into an otherwise untouched project.
+    """
+    return Path(cwd).resolve() / ".iterate-harness" / "plugins"
 
 
 def _find_manifest(plugin_dir: Path) -> Path | None:
@@ -69,13 +71,11 @@ def discover_plugin_paths(cwd: str | Path, extra_roots: Iterable[str | Path] | N
     roots = [get_user_plugins_dir(), get_project_plugins_dir(cwd)]
     if extra_roots:
         for root in extra_roots:
-            path = Path(root).expanduser().resolve()
-            path.mkdir(parents=True, exist_ok=True)
-            roots.append(path)
+            roots.append(Path(root).expanduser().resolve())
     paths: list[Path] = []
     seen: set[Path] = set()
     for root in roots:
-        if not root.exists():
+        if not root.is_dir():
             continue
         for path in sorted(root.iterdir()):
             if path.is_dir() and _find_manifest(path) is not None and path not in seen:
@@ -95,13 +95,11 @@ def discover_plugin_paths_for_settings(
         roots.append(get_project_plugins_dir(cwd))
     if extra_roots:
         for root in extra_roots:
-            path = Path(root).expanduser().resolve()
-            path.mkdir(parents=True, exist_ok=True)
-            roots.append(path)
+            roots.append(Path(root).expanduser().resolve())
     paths: list[Path] = []
     seen: set[Path] = set()
     for root in roots:
-        if not root.exists():
+        if not root.is_dir():
             continue
         for path in sorted(root.iterdir()):
             if path.is_dir() and _find_manifest(path) is not None and path not in seen:
@@ -113,7 +111,7 @@ def discover_plugin_paths_for_settings(
 def load_plugins(settings: Settings, cwd: str | Path, extra_roots: Iterable[str | Path] | None = None) -> list[LoadedPlugin]:
     """Load plugins from disk."""
     project_plugins_dir = get_project_plugins_dir(cwd)
-    if not getattr(settings, "allow_project_plugins", False) and any(
+    if not getattr(settings, "allow_project_plugins", False) and project_plugins_dir.is_dir() and any(
         path.is_dir() and _find_manifest(path) is not None for path in sorted(project_plugins_dir.iterdir())
     ):
         logger.warning(
@@ -169,21 +167,12 @@ def load_plugin(path: Path, enabled_plugins: dict[str, bool]) -> LoadedPlugin | 
 
 
 def _parse_frontmatter(content: str, path: Path) -> tuple[dict[str, Any], str]:
-    if not content.startswith("---\n"):
+    from iterate_harness.skills._frontmatter import split_frontmatter
+
+    del path  # kept in the signature: callers pass the file for future diagnostics
+    parsed, body = split_frontmatter(content)
+    if not parsed:
         return {}, content
-    marker = "\n---\n"
-    end_index = content.find(marker, 4)
-    if end_index == -1:
-        return {}, content
-    raw_frontmatter = content[4:end_index]
-    body = content[end_index + len(marker):]
-    try:
-        parsed = yaml.safe_load(raw_frontmatter) or {}
-    except yaml.YAMLError:
-        logger.debug("Failed to parse frontmatter from %s", path, exc_info=True)
-        parsed = {}
-    if not isinstance(parsed, dict):
-        parsed = {}
     return parsed, body.strip()
 
 
@@ -256,61 +245,60 @@ def _command_name_from_file(file_path: Path, base_dir: Path, plugin_name: str) -
 
 def _load_plugin_skills(path: Path) -> list[SkillDefinition]:
     """Load plugin skills using Claude Code's directory SKILL.md layout."""
-    if not path.exists():
+    if not path.is_dir():
         return []
     skills: list[SkillDefinition] = []
     direct_skill = path / "SKILL.md"
     if direct_skill.exists():
-        content = direct_skill.read_text(encoding="utf-8")
-        metadata = _parse_skill_metadata(path.name, content)
-        name = metadata["name"]
-        description = metadata["description"]
-        display_name = name if name != path.name else None
-        skills.append(
-            SkillDefinition(
-                name=name,
-                description=description,
-                content=content,
-                source="plugin",
-                path=str(direct_skill),
-                base_dir=str(path),
-                command_name=path.name,
-                display_name=display_name,
-                user_invocable=metadata["user_invocable"],
-                disable_model_invocation=metadata["disable_model_invocation"],
-                model=metadata["model"],
-                argument_hint=metadata["argument_hint"],
-            )
-        )
-        return skills
+        skill = _read_plugin_skill(direct_skill, path.name, path)
+        return [skill] if skill is not None else []
     for child in sorted(path.iterdir()):
         if not child.is_dir():
             continue
         skill_path = child / "SKILL.md"
         if not skill_path.exists():
             continue
-        content = skill_path.read_text(encoding="utf-8")
-        metadata = _parse_skill_metadata(child.name, content)
-        name = metadata["name"]
-        description = metadata["description"]
-        display_name = name if name != child.name else None
-        skills.append(
-            SkillDefinition(
-                name=name,
-                description=description,
-                content=content,
-                source="plugin",
-                path=str(skill_path),
-                base_dir=str(child),
-                command_name=child.name,
-                display_name=display_name,
-                user_invocable=metadata["user_invocable"],
-                disable_model_invocation=metadata["disable_model_invocation"],
-                model=metadata["model"],
-                argument_hint=metadata["argument_hint"],
-            )
-        )
+        skill = _read_plugin_skill(skill_path, child.name, child)
+        if skill is not None:
+            skills.append(skill)
     return skills
+
+
+def _read_plugin_skill(
+    skill_path: Path,
+    default_name: str,
+    base_dir: Path,
+) -> SkillDefinition | None:
+    """Read one plugin SKILL.md without letting one bad file hide the plugin.
+
+    A binary/garbled SKILL.md used to raise ``UnicodeDecodeError`` out of
+    ``load_plugins``; the caller then lost every other skill, command, agent and
+    MCP server of that plugin. Skip the bad file with a warning and keep the
+    rest — the inventory and ``ih skills validate`` report what was skipped.
+    """
+    try:
+        content = skill_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        logger.warning("Skipping unreadable plugin skill: %s", skill_path, exc_info=True)
+        return None
+    metadata = _parse_skill_metadata(default_name, content)
+    name = metadata["name"]
+    description = metadata["description"]
+    display_name = name if name != default_name else None
+    return SkillDefinition(
+        name=name,
+        description=description,
+        content=content,
+        source="plugin",
+        path=str(skill_path),
+        base_dir=str(base_dir),
+        command_name=default_name,
+        display_name=display_name,
+        user_invocable=metadata["user_invocable"],
+        disable_model_invocation=metadata["disable_model_invocation"],
+        model=metadata["model"],
+        argument_hint=metadata["argument_hint"],
+    )
 
 
 def _coerce_path_list(raw: Any) -> list[str]:

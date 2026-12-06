@@ -1005,6 +1005,89 @@ export interface MemoryEntryDetail {
   modified_at: string;
 }
 
+// ---- Skills workbench (design §17.3) ----
+// The engine loads bundled/user/plugin/extra skill layers in order and a later
+// layer silently wins every lookup key it claims. The console projects the
+// same resolution: effective rows, fully shadowed rows, conflicts and
+// malformed-SKILL.md findings.
+
+export interface SkillRow {
+  name: string;
+  command_name: string;
+  display_name: string;
+  aliases: string[];
+  description: string;
+  source: string;
+  source_label: string;
+  layer: string;
+  layer_label: string;
+  path: string;
+  base_dir: string;
+  user_invocable: boolean;
+  disable_model_invocation: boolean;
+  model: string;
+  argument_hint: string;
+  invocation: string;
+  model_available: boolean;
+  primary_available: boolean;
+  content_chars: number;
+  content?: string | null;
+  content_truncated: boolean;
+  shadowed_by?: Record<string, string> | null;
+  primary_shadowed_by?: Record<string, string> | null;
+}
+
+export interface SkillProblem {
+  kind: string;
+  severity: string;
+  name: string;
+  path: string;
+  detail: string;
+  remedy: string;
+}
+
+export interface SkillConflictSide {
+  name: string;
+  command_name: string;
+  source: string;
+  source_label: string;
+  path: string;
+}
+
+export interface SkillConflict {
+  key: string;
+  winner: SkillConflictSide;
+  loser: SkillConflictSide;
+}
+
+export interface SkillsView {
+  project_root: string;
+  generated_at: string;
+  query: string;
+  source: string;
+  summary: {
+    effective: number;
+    available: number;
+    shadowed: number;
+    matched: number;
+    problems: number;
+    warnings: number;
+    conflicts: number;
+    by_source: Record<string, number>;
+  };
+  skills: SkillRow[];
+  shadowed: SkillRow[];
+  problems: SkillProblem[];
+  warnings: SkillProblem[];
+  conflicts: SkillConflict[];
+}
+
+export interface SkillDetail extends SkillRow {
+  content: string;
+  effective: boolean;
+  problems: SkillProblem[];
+}
+
 export type CapabilityCategory =
   | "all"
   | "mcp"

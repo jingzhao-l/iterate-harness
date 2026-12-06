@@ -623,6 +623,56 @@ def _defense_check(project_root: Path) -> DoctorCheck:
     )
 
 
+def _skills_check(project_root: Path) -> DoctorCheck:
+    """Skill-layer integrity: encoding, frontmatter and shadowing.
+
+    A malformed SKILL.md is swallowed by the loader (it falls back to a guessed
+    name/description), and a same-named user skill silently replaces a bundled
+    one. Both are impossible to notice from a normal run, so doctor reports the
+    same findings ``ih skills validate`` does.
+    """
+    try:
+        from iterate_harness.skills.inventory import build_skill_inventory
+
+        inventory = build_skill_inventory(project_root)
+    except Exception as exc:  # noqa: BLE001 - doctor must never raise
+        return _check(
+            "skills",
+            "技能清单",
+            WARN,
+            detail=f"技能清单加载失败：{type(exc).__name__}: {exc}",
+            remedy="运行 `ih skills validate` 查看具体问题；修复后重跑 `ih doctor`",
+        )
+    summary = inventory.get("summary") or {}
+    problems = inventory.get("problems") or []
+    warnings = inventory.get("warnings") or []
+    detail = f"{summary.get('effective', 0)} 个生效技能"
+    if summary.get("shadowed"):
+        detail += f" · {summary.get('shadowed')} 个被完全覆盖"
+    if problems:
+        first = problems[0]
+        return _check(
+            "skills",
+            "技能清单",
+            WARN,
+            detail=(
+                f"{len(problems)} 个 SKILL.md 无法加载或格式错误 — "
+                f"{first.get('kind')}:{first.get('name')} {first.get('detail', '')}".strip()
+            ),
+            remedy=f"{first.get('remedy', '修复后重跑 `ih doctor`')} （完整列表：`ih skills validate`）",
+        )
+    if warnings:
+        first = warnings[0]
+        return _check(
+            "skills",
+            "技能清单",
+            WARN,
+            detail=f"{detail} — {len(warnings)} 条警告（{first.get('kind')}:{first.get('name')}）",
+            remedy=f"{first.get('remedy', '运行 `ih skills` 查看')} （完整列表：`ih skills`）",
+        )
+    return _check("skills", "技能清单", OK, detail=detail)
+
+
 # ---------------------------------------------------------------------------
 # Orchestration
 # ---------------------------------------------------------------------------
@@ -647,6 +697,7 @@ def run_doctor(
         _lease_check(root),
         _permission_check(root),
         _defense_check(root),
+        _skills_check(root),
         _sandbox_check(),
         _hook_check(root),
     ]

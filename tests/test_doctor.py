@@ -33,8 +33,8 @@ def test_report_shape_and_ordering(tmp_path: Path) -> None:
     """Failures and warnings sort before oks; every check is well-formed."""
     report = run_doctor(tmp_path)
     ids = _check_ids(report)
-    # 13 checks, no duplicates, ordered failures→warnings→ok.
-    assert len(ids) == len(set(ids)) == 13
+    # 14 checks, no duplicates, ordered failures→warnings→ok.
+    assert len(ids) == len(set(ids)) == 14
     statuses = [check.status for check in report.checks]
     first_warn = statuses.index(WARN) if WARN in statuses else len(statuses)
     first_ok = statuses.index(OK) if OK in statuses else len(statuses)
@@ -60,6 +60,7 @@ def test_report_shape_and_ordering(tmp_path: Path) -> None:
             "hook",
             "permission_policy",
             "defense_guard",
+            "skills",
         }
 
 
@@ -71,7 +72,7 @@ def test_json_roundtrip(tmp_path: Path) -> None:
     decoded = json.loads(encoded)
     assert decoded["project_root"] == str(tmp_path.resolve())
     assert decoded["has_failures"] == report.has_failures
-    assert len(decoded["checks"]) == 13
+    assert len(decoded["checks"]) == 14
     assert decoded["summary"]["ok"] == sum(
         1 for c in report.checks if c.status == OK
     )
@@ -174,7 +175,7 @@ def test_route_returns_report(client: TestClient, tmp_path: Path) -> None:
     payload = response.json()
     assert payload["project_root"] == str(tmp_path.resolve())
     assert isinstance(payload["ok"], bool)
-    assert len(payload["checks"]) == 13
+    assert len(payload["checks"]) == 14
     for check in payload["checks"]:
         assert set(check) >= {"id", "title", "status", "detail", "remedy"}
 
@@ -222,7 +223,7 @@ def test_cli_doctor_json_roundtrip(tmp_path: Path) -> None:
         app, ["doctor", "--project-root", str(tmp_path), "--json"]
     )
     payload = json.loads(result.output)
-    assert len(payload["checks"]) == 13
+    assert len(payload["checks"]) == 14
     assert payload["project_root"] == str(tmp_path.resolve())
     expected_exit = 1 if payload["has_failures"] else 0
     assert result.exit_code == expected_exit, result.output

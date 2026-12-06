@@ -710,6 +710,12 @@ provider_app = typer.Typer(name="provider", help="Manage provider profiles")
 iterate_app = typer.Typer(name="iterate", help="Iterate review/fix loop (init/review/run/resume/control/log/trend/diff/triage/agents/report/batch/schedule/hook/onboard/personalize/doctor/status/validate/sessions/cron/refresh/reonboard)")
 web_app = typer.Typer(name="web", help="WebUI management console")
 memory_app = typer.Typer(name="memory", help="Read and write the project memory bank (list/search/show/preview/add/remove)")
+skills_app = typer.Typer(
+    name="skills",
+    help="Inspect, search and validate loaded skills (list/show/validate)",
+    invoke_without_command=True,
+    no_args_is_help=False,
+)
 hooks_app = typer.Typer(name="hooks", help="Inspect lifecycle hooks (list/log/test)")
 permissions_app = typer.Typer(
     name="permissions",
@@ -735,6 +741,7 @@ iterate_app.add_typer(triage_app)
 iterate_app.add_typer(control_app)
 app.add_typer(web_app)
 app.add_typer(memory_app)
+app.add_typer(skills_app)
 app.add_typer(hooks_app)
 app.add_typer(permissions_app)
 app.add_typer(defense_app)
@@ -5397,6 +5404,244 @@ def memory_remove_cmd(
             raise typer.Exit(0)
     print(f"Error: memory not found: {target}", file=sys.stderr)
     raise typer.Exit(1)
+
+
+# ---------------------------------------------------------------------------
+# Skills subcommands (read-only workbench)
+# ---------------------------------------------------------------------------
+
+def _skills_project_root(project_root: str | None) -> str:
+    return str(Path(project_root).expanduser()) if project_root else str(Path.cwd())
+
+
+@skills_app.callback(invoke_without_command=True)
+def skills_root_cmd(
+    ctx: typer.Context,
+    project_root: str | None = typer.Option(
+        None,
+        "--project-root",
+        help="Project whose plugin layers to load (default: current directory)",
+    ),
+) -> None:
+    """Inspect the skills the engine will actually load for this project.
+
+    Bare ``ih skills`` prints the effective inventory plus every shadowed
+    definition, conflict, malformed SKILL.md and unreachable skill. Nothing is
+    executed and no directory is created.
+
+    Examples:
+        ih skills
+        ih skills list --query review
+        ih skills show review
+        ih skills validate
+    """
+    if ctx.invoked_subcommand is not None:
+        return
+    from iterate_harness.skills.inventory import (
+        build_skill_inventory,
+        render_skill_inventory,
+    )
+
+    inventory = build_skill_inventory(_skills_project_root(project_root))
+    print(render_skill_inventory(inventory))
+    raise typer.Exit(0)
+
+
+@skills_app.command("list")
+def skills_list_cmd(
+    query: str = typer.Option(
+        "",
+        "--query",
+        "-q",
+        help="Match name, command, alias, description and body (case-insensitive)",
+    ),
+    source: str = typer.Option(
+        "",
+        "--source",
+        help="Filter by source: bundled, user, plugin or extra",
+    ),
+    project_root: str | None = typer.Option(
+        None,
+        "--project-root",
+        help="Project whose plugin layers to load (default: current directory)",
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Emit the inventory as JSON"),
+    limit: int = typer.Option(
+        100,
+        "--limit",
+        min=1,
+        max=1000,
+        help="Max skills to print (default 100)",
+    ),
+    all_rows: bool = typer.Option(
+        False,
+        "--all",
+        help="Include fully shadowed definitions in the listing",
+    ),
+) -> None:
+    """List every loaded skill with its effective source and invocation.
+
+    The summary counts are always for the whole project; ``--query`` and
+    ``--source`` only narrow the printed slice, so a filtered view never hides
+    a problem elsewhere.
+
+    Examples:
+        ih skills list
+        ih skills list --source user --json
+        ih skills list --query pytest --all
+    """
+    from iterate_harness.skills.inventory import (
+        build_skill_inventory,
+        render_skill_inventory,
+    )
+
+    inventory = build_skill_inventory(
+        _skills_project_root(project_root),
+        query=query,
+        source=source,
+    )
+    if as_json:
+        print(json.dumps(inventory, ensure_ascii=False, indent=2))
+    else:
+        print(render_skill_inventory(inventory, limit=limit, show_shadowed=all_rows))
+    raise typer.Exit(0)
+
+
+@skills_app.command("show")
+def skills_show_cmd(
+    name: str = typer.Argument(..., help="Skill command, name, display name or alias"),
+    project_root: str | None = typer.Option(
+        None,
+        "--project-root",
+        help="Project whose plugin layers to load (default: current directory)",
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Emit the skill record as JSON"),
+    raw: bool = typer.Option(
+        False,
+        "--raw",
+        help="Print only the SKILL.md content (no metadata, for scripting)",
+    ),
+    effective_only: bool = typer.Option(
+        False,
+        "--effective-only",
+        help="Refuse to fall back to a fully shadowed definition",
+    ),
+) -> None:
+    """Print one skill's resolved metadata and full content.
+
+    Resolution prefers the effective definition (the one the runtime actually
+    loads), then falls back to a shadowed one so an override can be compared
+    with what it replaced. Unknown names get close-match suggestions and exit 1.
+
+    Examples:
+        ih skills show review
+        ih skills show /review --raw
+        ih skills show review --json --effective-only
+    """
+    from iterate_harness.skills.inventory import read_skill, suggest_skill_names
+
+    root = _skills_project_root(project_root)
+    detail = read_skill(root, name, include_shadowed=not effective_only)
+    if detail is None:
+        print(f"Error: skill not found: {name}", file=sys.stderr)
+        if not effective_only:
+            suggestions = suggest_skill_names(root, name)
+            if suggestions:
+                print("Did you mean: " + ", ".join(suggestions), file=sys.stderr)
+        raise typer.Exit(1)
+    if raw:
+        print(detail["content"], end="")
+        raise typer.Exit(0)
+    if as_json:
+        print(json.dumps(detail, ensure_ascii=False, indent=2))
+        raise typer.Exit(0)
+    status = "effective" if detail.get("effective") else "SHADOWED (not loaded)"
+    print(f"{detail.get('command_name') or detail.get('name')} [{detail.get('source_label')}] — {status}")
+    print(f"name: {detail.get('name')}")
+    print(f"invocation: {detail.get('invocation') or '(none)'}")
+    print(f"model_available: {detail.get('model_available')}")
+    print(f"path: {detail.get('path') or '(unknown)'}")
+    print(f"description: {detail.get('description')}")
+    problems = detail.get("problems") or []
+    if problems:
+        print("problems:")
+        for problem in problems:
+            print(f"  [{problem.get('kind')}] {problem.get('detail')}")
+    if detail.get("content_truncated"):
+        print(f"(content truncated at {detail.get('content_chars')} chars)")
+    print("---")
+    print(detail.get("content", ""), end="")
+    raise typer.Exit(0)
+
+
+@skills_app.command("validate")
+def skills_validate_cmd(
+    project_root: str | None = typer.Option(
+        None,
+        "--project-root",
+        help="Project whose plugin layers to load (default: current directory)",
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Emit the findings as JSON"),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Treat warnings (shadowing, dead skills) as failures too",
+    ),
+) -> None:
+    """Check every SKILL.md for encoding/frontmatter errors and unreachable skills.
+
+    Exit codes: 0 healthy, 1 problems (or warnings with ``--strict``), 2 usage
+    error. Suitable as a CI gate before shipping a custom skill set.
+
+    Examples:
+        ih skills validate
+        ih skills validate --strict --json
+    """
+    from iterate_harness.skills.inventory import build_skill_inventory
+
+    inventory = build_skill_inventory(_skills_project_root(project_root))
+    problems = inventory["problems"]
+    warnings = inventory["warnings"]
+    failed = bool(problems) or (strict and bool(warnings))
+    if as_json:
+        print(
+            json.dumps(
+                {
+                    "ok": not failed,
+                    "summary": inventory["summary"],
+                    "problems": problems,
+                    "warnings": warnings,
+                    "conflicts": inventory["conflicts"],
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    else:
+        for problem in problems:
+            print(
+                f"[problem] {problem.get('name')}: {problem.get('detail')}\n"
+                f"  path: {problem.get('path') or '(unknown)'}\n"
+                f"  remedy: {problem.get('remedy')}"
+            )
+        if strict:
+            for warning in warnings:
+                print(
+                    f"[warning] {warning.get('name')}: {warning.get('detail')}\n"
+                    f"  remedy: {warning.get('remedy')}"
+                )
+        if failed:
+            print(
+                f"FAILED: {len(problems)} problem(s), {len(warnings)} warning(s)",
+                file=sys.stderr,
+            )
+        else:
+            print(
+                f"OK: {inventory['summary']['effective']} effective skill(s), "
+                f"no problems"
+                + (f", {len(warnings)} warning(s) ignored" if warnings else "")
+            )
+    raise typer.Exit(1 if failed else 0)
 
 
 # ---------------------------------------------------------------------------

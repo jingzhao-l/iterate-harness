@@ -38,6 +38,8 @@ import type {
   RunSummary,
   SchedulesView,
   ScheduleUpsertInput,
+  SkillDetail,
+  SkillsView,
   StartRequest,
   StatusResponse,
   StopAgentResult,
@@ -618,6 +620,30 @@ export const api = {
     request<OperationResult>(
       `/memory${buildQuery(projectRoot, { name, confirm: "true" })}`,
       { method: "DELETE" },
+    ),
+
+  // Skills workbench: the effective skill inventory plus every shadowed
+  // definition, lookup-key conflict and malformed SKILL.md. Read-only; nothing
+  // is executed and no directory is created.
+  skills: (
+    projectRoot?: string,
+    opts: { query?: string; source?: string } = {},
+  ): Promise<SkillsView> =>
+    request<SkillsView>(
+      `/skills${buildQuery(projectRoot, { query: opts.query, source: opts.source })}`,
+    ),
+
+  // One resolved skill with its full SKILL.md content (detail pane).
+  skillDetail: (
+    name: string,
+    projectRoot?: string,
+    includeShadowed = true,
+  ): Promise<SkillDetail> =>
+    request<SkillDetail>(
+      `/skills/detail${buildQuery(projectRoot, {
+        name,
+        include_shadowed: includeShadowed ? "true" : "false",
+      })}`,
     ),
 
   // Scheduled reviews: the machine-level cron registry, scheduler liveness and

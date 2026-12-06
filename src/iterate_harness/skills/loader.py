@@ -58,8 +58,13 @@ def load_skill_registry(
 
 
 def load_user_skills() -> list[SkillDefinition]:
-    """Load markdown skills from the user config directory."""
-    return load_skills_from_dirs([get_user_skills_dir()], source="user")
+    """Load markdown skills from the user config directory.
+
+    Reading never creates the directory: setting up a first skill creates it,
+    but ``ih capabilities`` / ``ih skills`` / a runtime construction must not
+    write to the user's config just to answer a read-only question.
+    """
+    return load_skills_from_dirs([get_config_dir() / "skills"], source="user")
 
 
 def load_skills_from_dirs(
@@ -78,9 +83,20 @@ def load_skills_from_dirs(
     seen: set[Path] = set()
     for directory in directories:
         root = Path(directory).expanduser().resolve()
-        root.mkdir(parents=True, exist_ok=True)
+        # Loading skills is a read. A missing extra directory used to be
+        # created as a side effect, which meant ``ih capabilities`` (and every
+        # runtime construction) silently wrote into the project before the
+        # operator had opted into anything. ``get_user_skills_dir`` is the one
+        # place that deliberately creates its directory on demand.
+        if not root.is_dir():
+            continue
         candidates: list[Path] = []
-        for child in sorted(root.iterdir()):
+        try:
+            children = sorted(root.iterdir())
+        except OSError:
+            logger.warning("Skipping unreadable skill directory: %s", root, exc_info=True)
+            continue
+        for child in children:
             if child.is_dir():
                 skill_path = child / "SKILL.md"
                 if skill_path.exists():
@@ -96,7 +112,7 @@ def load_skills_from_dirs(
                 # discovery pass with UnicodeDecodeError, so *every* skill in
                 # the run disappeared because one file was not text. Skip it
                 # and keep the rest.
-                log.warning("Skipping unreadable skill definition: %s", path, exc_info=True)
+                logger.warning("Skipping unreadable skill definition: %s", path, exc_info=True)
                 continue
             default_name = path.parent.name
             metadata = _parse_skill_metadata(default_name, content)
@@ -143,5 +159,3 @@ def _parse_skill_metadata(default_name: str, content: str) -> SkillMetadata:
         "model": optional_frontmatter_str(frontmatter.get("model")),
         "argument_hint": optional_frontmatter_str(frontmatter.get("argument-hint")),
     }
-
-log = logging.getLogger(__name__)
