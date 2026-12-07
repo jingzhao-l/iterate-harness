@@ -11,14 +11,19 @@ name: npm publish (iterate-harness)
 # so this job must only run AFTER that wheel is up (npm publish itself does not
 # depend on the wheel; the wrapper fetches it at install time).
 on:
-  release:
-    types: [published]
   workflow_dispatch:
   # Unattended path: the local npm token is long-lived and can expire between
   # releases, so publishing must not depend on it. Pushing a v* tag needs no
   # token at all and triggers both this workflow and release.yml (which builds
   # the wheel the wrapper pip-installs). OIDC trusted publishing (npm 11.5.1+)
   # authenticates without any stored credential.
+  #
+  # Deliberately NOT triggered by `release: published`: a Release is either
+  # created by release.yml from the same tag push (GitHub suppresses the event
+  # for GITHUB_TOKEN, so this is usually harmless) or created manually after
+  # the tag push. In the latter case both runs race to publish the same
+  # version and the loser fails with E409 — see v2.32.0. Tag push is the
+  # single canonical publish path; use workflow_dispatch for a manual retry.
   push:
     tags:
       - "v*"
@@ -67,7 +72,26 @@ jobs:
           fi
           echo "wrapper version $PKG (tag: ${TAG:-<none>})"
 
+      - name: Skip when this version is already on the registry
+        # Idempotency guard for re-runs and for a manual dispatch after the tag
+        # push already published. `npm publish` cannot overwrite a version, so
+        # without this a retry would fail with E409 even though the release is
+        # complete.
+        id: published
+        working-directory: npm
+        run: |
+          PKG="$(node -p "require('./package.json').name")"
+          VER="$(node -p "require('./package.json').version")"
+          if npm view "$PKG@$VER" version >/dev/null 2>&1; then
+            echo "already=true" >> "$GITHUB_OUTPUT"
+            echo "$PKG@$VER is already published; nothing to do"
+          else
+            echo "already=false" >> "$GITHUB_OUTPUT"
+            echo "$PKG@$VER is not published yet"
+          fi
+
       - name: Publish with provenance
+        if: steps.published.outputs.already != 'true'
         working-directory: npm
         run: |
           npm install -g npm@^11.5.1
