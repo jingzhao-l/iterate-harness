@@ -733,6 +733,13 @@ control_app = typer.Typer(
     name="control",
     help="Send pause/stop/nudge to a running headless loop (status/nudge/pause/stop/clear)",
 )
+personalization_app = typer.Typer(
+    name="personalization",
+    help=(
+        "Inspect, export and prune the local environment rules auto-learned from "
+        "past sessions (list/show/remove/clear/export)"
+    ),
+)
 
 app.add_typer(auth_app)
 app.add_typer(provider_app)
@@ -745,6 +752,7 @@ app.add_typer(skills_app)
 app.add_typer(hooks_app)
 app.add_typer(permissions_app)
 app.add_typer(defense_app)
+app.add_typer(personalization_app)
 
 
 # ---- iterate subcommands ----
@@ -3490,6 +3498,150 @@ def _login_provider(provider: str) -> None:
         print(f"Failed to save {label} API key.", file=sys.stderr)
         raise typer.Exit(1)
     print(f"{label} API key saved.", flush=True)
+
+
+# ---- personalization (local environment rules) subcommands ----
+
+
+def _personalization_inventory() -> dict[str, Any]:
+    from iterate_harness.personalization.inventory import build_personalization_inventory
+
+    return build_personalization_inventory()
+
+
+def _personalization_keys(inventory: dict[str, Any]) -> list[str]:
+    facts = inventory.get("facts")
+    if not isinstance(facts, list):
+        return []
+    keys: list[str] = []
+    for fact in facts:
+        if isinstance(fact, dict):
+            key = fact.get("key")
+            if isinstance(key, str) and key:
+                keys.append(key)
+    return keys
+
+
+def _personalization_suggestions(inventory: dict[str, Any], key: str) -> str:
+    import difflib
+
+    matches = difflib.get_close_matches(key, _personalization_keys(inventory), n=3)
+    if not matches:
+        return ""
+    return "相近的 key：" + "、".join(matches)
+
+
+@personalization_app.command("list")
+def personalization_list(
+    show_rules: bool = typer.Option(
+        False, "--rules", help="Also print the exact text injected into every prompt"
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Emit the inventory as JSON"),
+) -> None:
+    """Show the environment facts learned from past sessions and their status."""
+    from iterate_harness.personalization.inventory import render_personalization_summary
+
+    inventory = _personalization_inventory()
+    if as_json:
+        print(json.dumps(inventory, ensure_ascii=False, indent=2))
+        return
+    print(render_personalization_summary(inventory, show_rules=show_rules))
+
+
+@personalization_app.command("show")
+def personalization_show(
+    key: str = typer.Argument(..., help="Fact key, e.g. ip_address:10.0.0.1"),
+) -> None:
+    """Show one learned fact by its stable key."""
+    inventory = _personalization_inventory()
+    facts = inventory.get("facts")
+    for fact in facts if isinstance(facts, list) else []:
+        if isinstance(fact, dict) and fact.get("key") == key:
+            print(f"type:       {fact.get('type', '')}")
+            print(f"label:      {fact.get('label', '')}")
+            print(f"value:      {fact.get('value', '')}")
+            print(f"confidence: {fact.get('confidence', 0)}")
+            print(f"key:        {key}")
+            return
+    print(f"未找到该事实：{key}", file=sys.stderr)
+    suggestion = _personalization_suggestions(inventory, key)
+    if suggestion:
+        print(suggestion, file=sys.stderr)
+    raise typer.Exit(1)
+
+
+@personalization_app.command("remove")
+def personalization_remove(
+    key: str = typer.Argument(..., help="Fact key to remove (see `ih personalization list`)"),
+    yes: bool = typer.Option(False, "--yes", help="Confirm the removal (non-interactive)"),
+) -> None:
+    """Remove one learned fact and regenerate the injected rules text."""
+    from iterate_harness.personalization.rules import remove_fact
+
+    if not yes:
+        print(
+            "拒绝删除：这是不可撤销的操作，请加 --yes 确认（例如 "
+            f"`ih personalization remove {key} --yes`）。",
+            file=sys.stderr,
+        )
+        raise typer.Exit(2)
+    if remove_fact(key):
+        print(f"已删除事实 {key}，rules.md 已按剩余事实重建。")
+        return
+    inventory = _personalization_inventory()
+    print(f"未找到该事实：{key}", file=sys.stderr)
+    suggestion = _personalization_suggestions(inventory, key)
+    if suggestion:
+        print(suggestion, file=sys.stderr)
+    raise typer.Exit(1)
+
+
+@personalization_app.command("clear")
+def personalization_clear(
+    yes: bool = typer.Option(False, "--yes", help="Confirm deleting every fact and the rules file"),
+) -> None:
+    """Delete every learned fact and the rendered rules text."""
+    from iterate_harness.personalization.rules import clear_facts
+
+    if not yes:
+        print(
+            "拒绝清空：这会删除所有已学习的环境事实，请加 --yes 确认。",
+            file=sys.stderr,
+        )
+        raise typer.Exit(2)
+    removed = clear_facts()
+    print(f"已清空 {removed} 条事实，并删除 rules.md（下次会话会重新积累）。")
+
+
+@personalization_app.command("export")
+def personalization_export(
+    format: str = typer.Option(
+        "json", "--format", help="Export format: json|markdown (alias: md)"
+    ),
+    output: str = typer.Option(
+        "", "--output", "-o", help="Write to a file instead of stdout"
+    ),
+) -> None:
+    """Export the inventory as JSON or Markdown (portable, copyable)."""
+    from iterate_harness.personalization.inventory import personalization_to_markdown
+
+    normalized = format.strip().lower()
+    inventory = _personalization_inventory()
+    if normalized == "json":
+        text = json.dumps(inventory, ensure_ascii=False, indent=2) + "\n"
+    elif normalized in {"markdown", "md"}:
+        text = personalization_to_markdown(inventory)
+    else:
+        raise typer.BadParameter("format must be json|markdown (alias: md)")
+
+    if output:
+        from iterate_harness.utils.fs import atomic_write_text
+
+        target = Path(output).expanduser()
+        atomic_write_text(target, text)
+        print(f"已写入 {target}")
+        return
+    print(text, end="" if text.endswith("\n") else "\n")
 
 
 @app.command("setup")

@@ -1207,3 +1207,42 @@ export interface ValidationRunView {
   reject_reason: string | null;
   truncated: boolean;
 }
+
+// ---- Personalization workbench (local environment rules) ----
+
+export interface PersonalizationFact {
+  key: string;
+  type: string;
+  label: string;
+  value: string;
+  confidence: number;
+}
+
+export interface PersonalizationTypeCount {
+  type: string;
+  label: string;
+  count: number;
+}
+
+export interface PersonalizationProblem {
+  kind: string;
+  detail: string;
+  remedy: string;
+}
+
+export interface PersonalizationView {
+  project_root: string;
+  generated_at: string;
+  rules_path: string;
+  facts_path: string;
+  exists: boolean;
+  facts_file_exists: boolean;
+  rules: string;
+  rules_chars: number;
+  injected: boolean;
+  facts: PersonalizationFact[];
+  by_type: PersonalizationTypeCount[];
+  last_updated: string | null;
+  problems: PersonalizationProblem[];
+  summary: Record<string, number | boolean>;
+}

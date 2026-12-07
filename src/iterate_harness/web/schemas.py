@@ -1220,6 +1220,62 @@ class ValidationRunView(BaseModel):
     truncated: bool = False
 
 
+class PersonalizationFact(BaseModel):
+    """One environment fact auto-learned from past sessions.
+
+    ``key`` is the stable identity the remove action takes; it is also what
+    ``ih personalization list`` prints, so a fact can be removed from either
+    surface without guessing.
+    """
+
+    key: str
+    type: str
+    label: str = ""
+    value: str
+    confidence: float = 0.0
+
+
+class PersonalizationTypeCount(BaseModel):
+    """Fact count for one extractor type (for the page's filter chips)."""
+
+    type: str
+    label: str
+    count: int
+
+
+class PersonalizationProblem(BaseModel):
+    """A corrupt or stale local-rules store, with a copyable remedy."""
+
+    kind: str
+    detail: str
+    remedy: str = ""
+
+
+class PersonalizationView(BaseModel):
+    """Read-only local environment-rules inventory (personalization workbench).
+
+    The engine injects ``rules`` into every system prompt, but before this
+    view the only way to see or correct it was to find an undocumented file
+    under ``~/.iterate-harness/local_rules``. The same model feeds
+    ``ih personalization list|export`` and the WebUI page.
+    """
+
+    project_root: str
+    generated_at: str
+    rules_path: str
+    facts_path: str
+    exists: bool
+    facts_file_exists: bool
+    rules: str = ""
+    rules_chars: int = 0
+    injected: bool = False
+    facts: list[PersonalizationFact] = Field(default_factory=list)
+    by_type: list[PersonalizationTypeCount] = Field(default_factory=list)
+    last_updated: str | None = None
+    problems: list[PersonalizationProblem] = Field(default_factory=list)
+    summary: dict[str, Any] = Field(default_factory=dict)
+
+
 __all__ = [
     "AgentRow",
     "AgentsView",
@@ -1261,6 +1317,10 @@ __all__ = [
     "MemoryProblem",
     "MemoryView",
     "OperationResult",
+    "PersonalizationFact",
+    "PersonalizationProblem",
+    "PersonalizationTypeCount",
+    "PersonalizationView",
     "PreflightCheck",
     "PreflightResponse",
     "PreflightStatus",

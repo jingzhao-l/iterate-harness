@@ -28,6 +28,7 @@ import type {
   PermissionCheckInput,
   PermissionCheckView,
   PermissionsView,
+  PersonalizationView,
   PreflightQuery,
   PreflightResponse,
   ReportGenerateKind,
@@ -316,6 +317,37 @@ export async function downloadDefenseJournalExport(
   };
 }
 
+export type PersonalizationExportFormat = "json" | "markdown";
+
+export interface PersonalizationExportDownload {
+  filename: string;
+  text: string;
+  contentType: string;
+}
+
+/**
+ * Download the local environment-rules inventory. The server uses the same
+ * inventory builder and Markdown renderer as `ih personalization export`, so
+ * the browser artifact and the CLI artifact cannot drift.
+ */
+export async function downloadPersonalizationExport(
+  projectRoot: string | undefined,
+  format: PersonalizationExportFormat,
+): Promise<PersonalizationExportDownload> {
+  const response = await fetch(
+    `${API_BASE}/personalization/export${buildQuery(projectRoot, { format })}`,
+    withAuth(),
+  );
+  if (!response.ok) await throwApiError(response);
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const match = /filename="?([^";]+)"?/.exec(disposition);
+  return {
+    filename: match?.[1] ?? `iterate-personalization.${format}`,
+    text: await response.text(),
+    contentType: response.headers.get("Content-Type") ?? "",
+  };
+}
+
 export interface AuditQuery {
   action?: string;
   target?: string;
@@ -323,7 +355,6 @@ export interface AuditQuery {
   offset?: number;
   limit?: number;
 }
-
 /**
  * Fetch the paged audit trail (newest first). Read-only; the journal is
  * append-only and the same reader backs `ih audit`.
@@ -858,6 +889,26 @@ export const api = {
         method: "POST",
         body: JSON.stringify({ command, timeout_ms: timeoutMs }),
       },
+    ),
+
+  // Local environment rules auto-learned from past sessions. The read is
+  // safe to poll; both writes are destructive and audited server-side.
+  personalization: (projectRoot?: string): Promise<PersonalizationView> =>
+    request<PersonalizationView>(`/personalization${buildQuery(projectRoot)}`),
+
+  removePersonalizationFact: (
+    key: string,
+    projectRoot?: string,
+  ): Promise<OperationResult> =>
+    request<OperationResult>(
+      `/personalization/fact${buildQuery(projectRoot, { key, confirm: "true" })}`,
+      { method: "DELETE" },
+    ),
+
+  clearPersonalizationFacts: (projectRoot?: string): Promise<OperationResult> =>
+    request<OperationResult>(
+      `/personalization/facts${buildQuery(projectRoot, { confirm: "true" })}`,
+      { method: "DELETE" },
     ),
 };
 

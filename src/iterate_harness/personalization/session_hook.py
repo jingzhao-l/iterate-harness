@@ -11,11 +11,13 @@ from iterate_harness.personalization.extractor import (
     facts_to_rules_markdown,
 )
 from iterate_harness.personalization.rules import (
-    load_facts,
+    lock_path,
+    load_facts_with_problem,
     merge_facts,
     save_facts,
     save_local_rules,
 )
+from iterate_harness.utils.file_lock import exclusive_file_lock
 
 log = logging.getLogger(__name__)
 
@@ -24,6 +26,12 @@ def update_rules_from_session(messages: list[ConversationMessage]) -> int:
     """Extract local facts from session messages and update rules.
 
     Called at session end. Returns the number of new facts extracted.
+
+    The whole read-merge-write sequence runs under the shared lock: two
+    sessions ending at the same time must not each load the old file and then
+    overwrite the other's additions. A corrupt facts file is tolerated (the
+    workbench reports it and offers a clear), so personalization can never
+    break session teardown.
 
     Args:
         messages: The conversation messages from the session.
@@ -39,20 +47,22 @@ def update_rules_from_session(messages: list[ConversationMessage]) -> int:
     if not new_facts:
         return 0
 
-    # Merge with existing
-    existing = load_facts()
-    merged = merge_facts(existing, new_facts)
-    save_facts(merged)
+    with exclusive_file_lock(lock_path()):
+        existing, problem = load_facts_with_problem()
+        if problem:
+            log.warning("personalization facts problem (continuing): %s", problem)
+        merged = merge_facts(existing, new_facts)
+        save_facts(merged)
 
-    merged_facts_value = merged.get("facts")
-    merged_facts = merged_facts_value if isinstance(merged_facts_value, list) else []
-    existing_facts_value = existing.get("facts")
-    existing_facts = existing_facts_value if isinstance(existing_facts_value, list) else []
+        merged_facts_value = merged.get("facts")
+        merged_facts = merged_facts_value if isinstance(merged_facts_value, list) else []
+        existing_facts_value = existing.get("facts")
+        existing_facts = existing_facts_value if isinstance(existing_facts_value, list) else []
 
-    # Regenerate rules markdown
-    rules_md = facts_to_rules_markdown(merged_facts)
-    if rules_md:
-        save_local_rules(rules_md)
+        # Regenerate rules markdown
+        rules_md = facts_to_rules_markdown(merged_facts)
+        if rules_md:
+            save_local_rules(rules_md)
 
     new_count = len(merged_facts) - len(existing_facts)
     log.info(

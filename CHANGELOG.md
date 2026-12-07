@@ -2,6 +2,24 @@
 
 All notable changes to iterate-harness should be recorded in this file.
 
+## [2.32.0] - 2026-12-07
+
+**版本判断：minor。** 新增一个用户可感知能力（本地环境规则工作台：CLI `ih personalization list|show|remove|clear|export`、四个 WebUI 路由、**本地规则**页与 `g o` 快捷键），并修复三处环境规则存储缺陷；既有命令、参数、API 形状与数据格式均不动（新命令与新路由均为新增），按加法语义判为 minor。
+
+- **本地环境规则第一次能看清、能纠正。** 引擎会从历史会话自动抽取环境事实（SSH 主机、IP、数据路径、conda/Python 环境、API 端点……）并把渲染后的规则注入**每一次**系统提示词，但这份存储此前只是 `~/.iterate-harness/local_rules` 下一个没有文档的目录：一条错误事实（把版本号误认成 IP、来自另一个项目的路径）会悄悄影响此后每一次会话，而没有任何 CLI 或控制台能看见、导出、删除或清空它。新增 `personalization/inventory.py`：只读地读取 facts/rules，输出逐条事实（类型/标签/值/置信度/key）、类型计数、注入字符数、实际注入文本，以及三类问题——`facts.json` 损坏、`rules.md` 不是普通文件、`rules.md` 与事实不一致（提示词注入的是旧内容）——每条都带可复制的修复方法。`ih personalization` / `ih personalization list [--rules|--json]`、`show <key>`（未知 key 给近似建议）、`remove <key> --yes`、`clear --yes`、`export --format json|markdown [--output FILE]`，以及 `GET /api/v1/personalization`、`GET /api/v1/personalization/export`、`DELETE /api/v1/personalization/fact`、`DELETE /api/v1/personalization/facts` 与 WebUI **本地规则**页（`g o`）共用同一份模型，CLI 与页面不会各说各话。页面可搜索/按类型筛选、复制注入文本、导出 JSON/Markdown；删除与清空走统一二次确认，删除后按剩余事实重建 `rules.md` 并写审计。
+- **修复：损坏的 `facts.json` 会在会话收尾抛错。** 此前 `session_hook` 直接 `json.loads` 事实文件，一个手工编辑坏的文件会让每次会话结束都抛异常。新增 `load_facts_with_problem()`：损坏 JSON、非对象、`facts` 非数组、不可读文件都降级为空存储 + 可读问题（含行/列），会话收尾与工作台都不再被它打断；`ih personalization clear --yes` 与页面的「清空全部事实」是明确的恢复路径。
+- **修复：只读命令会创建存储目录。** `iterate/personalization.load()` 经 `storage_dir()` 读文件时会 `mkdir`，因此一次 `ih capabilities`、WebUI 工作台或任何读取都会在从未写过个性化数据的机器上留下目录。新增 `resolve_storage_dir()`（只解析不创建），`load()` 改用它，只有真正的写入（`save()` / 存储目录入口）才创建父目录；工作台读取同样绝不建目录，并补回归测试证明只读操作后存储目录不存在。
+- **修复：并发写会互相覆盖、崩溃会留下半个文件。** `save_facts` / `save_local_rules` 此前直接 `write_text`，两个会话同时收尾会各自读到旧文件再互相覆盖；写入中断会留下不可解析的 `facts.json`。现在写入走 `atomic_write_text`（临时文件 + `os.replace`），`session_hook` 的读取-合并-写入与 `remove_fact` / `clear_facts` 全程持有共享文件锁，并发收尾不再丢事实。
+- **文档同步。** 中英 README 增加 `ih personalization` 示例、工作台能力说明与 **本地规则**页（`g o`）段落；`DESIGN-iterate-harness.md` §17.3 增 P20、§17.4 增 `personalization/inventory.py` / `personalization/rules.py` / `web/routes/personalization.py` 与四条路由契约、文档历史增 v2.32；版本号在 `__init__.py`、`npm/package.json`、`frontend/web/package.json` 与 lock 中同步为 2.32.0。
+- **同步：** 内核 fixtures 清单追平 iterate-kernel 0.1.22；发布工作区与主仓库的 CI 工作流漂移一并纠正（以主仓库当前版本为准）。
+
+**核验（本机，2026-12-07）：**
+
+- `pytest tests/ -q` → **3670 passed, 6 skipped**（基线 3638 + 32：存储/清单/CLI 18、Web 路由 14）。
+- `ruff check src tests scripts` → All checks passed；`mypy src` → Success: no issues found in 299 source files（基线 297 + 2 个新模块）。
+- 前端 `vitest run` → **24 files / 249 tests passed**（基线 23 files / 235 tests；新增 personalization 辅助函数 14 条）；`tsc --noEmit` 通过；`vite build` 成功（98 modules，473.87 kB JS / 30.67 kB CSS）。
+- npm 包装器 `node --test test/bootstrap.test.js` → **68 passed**。
+
 ## [2.31.0] - 2026-12-06
 
 **版本判断：minor。** 新增一个用户可感知能力（技能工作台：CLI `ih skills list|show|validate`、两个只读 WebUI 路由、**技能**页与 `ih doctor` 检查），并修复四处技能/插件加载缺陷；既有命令、参数、API 形状与数据格式均不动（新命令与新路由均为新增），按加法语义判为 minor。

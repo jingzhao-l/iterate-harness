@@ -151,23 +151,36 @@ def _default_base_dir() -> Path:
     return Path.home() / ".iterate-harness" / "iterate"
 
 
-def storage_dir(base_dir: str | Path | None, project_root: str | Path) -> Path:
-    """Resolve the per-project storage directory (created on demand).
+def resolve_storage_dir(base_dir: str | Path | None, project_root: str | Path) -> Path:
+    """Resolve the per-project storage directory WITHOUT creating it.
 
-    An explicit ``base_dir`` wins; when it is unset the harness-level
-    ``iterate.data_dir`` setting relocates every project's personalization
-    data before the ``~/.iterate-harness/iterate`` default applies.
+    Read paths (``load`` / the personalization workbench / ``ih capabilities``)
+    must not leave a directory behind on a machine that never wrote
+    personalization data. Callers that intend to write use :func:`storage_dir`
+    or create the parent themselves.
     """
     root = Path(base_dir).expanduser() if base_dir else _default_base_dir()
     digest = hashlib.sha1(str(Path(project_root).resolve()).encode("utf-8")).hexdigest()[:12]
-    directory = root / f"{Path(project_root).resolve().name}-{digest}"
+    return root / f"{Path(project_root).resolve().name}-{digest}"
+
+
+def storage_dir(base_dir: str | Path | None, project_root: str | Path) -> Path:
+    """Resolve the per-project storage directory and create it.
+
+    An explicit ``base_dir`` wins; when it is unset the harness-level
+    ``iterate.data_dir`` setting relocates every project's personalization
+    data before the ``~/.iterate-harness/iterate`` default applies. Use
+    :func:`resolve_storage_dir` for read-only callers.
+    """
+    directory = resolve_storage_dir(base_dir, project_root)
     directory.mkdir(parents=True, exist_ok=True)
     return directory
 
 
 def save(base_dir: str | Path | None, project_root: str | Path, data: PersonalizationData) -> Path:
     """Persist personalization JSON atomically (temp file + rename)."""
-    target = storage_dir(base_dir, project_root) / PERSONALIZATION_FILENAME
+    target = resolve_storage_dir(base_dir, project_root) / PERSONALIZATION_FILENAME
+    target.parent.mkdir(parents=True, exist_ok=True)
     # Process-unique temp name (mkstemp) avoids concurrent writers clobbering
     # each other's fixed ".json.tmp"; os.replace keeps the swap atomic.
     fd, tmp_name = tempfile.mkstemp(
@@ -190,7 +203,7 @@ def save(base_dir: str | Path | None, project_root: str | Path, data: Personaliz
 
 def load(base_dir: str | Path | None, project_root: str | Path) -> PersonalizationData:
     """Load personalization for a project; corrupt data falls back to empty."""
-    target = storage_dir(base_dir, project_root) / PERSONALIZATION_FILENAME
+    target = resolve_storage_dir(base_dir, project_root) / PERSONALIZATION_FILENAME
     if not target.exists():
         return PersonalizationData()
     try:

@@ -33,6 +33,7 @@ import Defense from "./pages/Defense";
 import Permissions from "./pages/Permissions";
 import Validation from "./pages/Validation";
 import Skills from "./pages/Skills";
+import Personalization from "./pages/Personalization";
 
 const NAV_ITEMS = [
   { to: "/", label: "仪表盘", end: true },
@@ -49,6 +50,7 @@ const NAV_ITEMS = [
   { to: "/schedules", label: "定时任务", end: false },
   { to: "/capabilities", label: "能力清单", end: false },
   { to: "/skills", label: "技能", end: false },
+  { to: "/personalization", label: "本地规则", end: false },
   { to: "/validation", label: "验证", end: false },
   { to: "/doctor", label: "自检", end: false },
   { to: "/audit", label: "审计", end: false },
@@ -74,6 +76,7 @@ const G_BUFFER_ROUTES: Record<string, string> = {
   s: "/schedules",
   n: "/capabilities",
   y: "/skills",
+  o: "/personalization",
   l: "/validation",
   k: "/doctor",
   u: "/audit",
@@ -264,6 +267,7 @@ export default function App(): React.JSX.Element {
             <Route path="/schedules" element={<Schedules />} />
             <Route path="/capabilities" element={<Capabilities />} />
             <Route path="/skills" element={<Skills />} />
+            <Route path="/personalization" element={<Personalization />} />
             <Route path="/validation" element={<Validation />} />
             <Route path="/doctor" element={<Doctor />} />
             <Route path="/audit" element={<Audit />} />
