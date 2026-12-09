@@ -740,6 +740,13 @@ personalization_app = typer.Typer(
         "past sessions (list/show/remove/clear/export)"
     ),
 )
+mcp_app = typer.Typer(
+    name="mcp",
+    help=(
+        "Probe configured MCP servers and test their tools/resources "
+        "(status/list/tools/call/read)"
+    ),
+)
 
 app.add_typer(auth_app)
 app.add_typer(provider_app)
@@ -753,6 +760,7 @@ app.add_typer(hooks_app)
 app.add_typer(permissions_app)
 app.add_typer(defense_app)
 app.add_typer(personalization_app)
+app.add_typer(mcp_app)
 
 
 # ---- iterate subcommands ----
@@ -3576,7 +3584,7 @@ def personalization_remove(
     yes: bool = typer.Option(False, "--yes", help="Confirm the removal (non-interactive)"),
 ) -> None:
     """Remove one learned fact and regenerate the injected rules text."""
-    from iterate_harness.personalization.rules import remove_fact
+    from iterate_harness.personalization.rules import RulesStoreError, remove_fact
 
     if not yes:
         print(
@@ -3585,7 +3593,12 @@ def personalization_remove(
             file=sys.stderr,
         )
         raise typer.Exit(2)
-    if remove_fact(key):
+    try:
+        removed = remove_fact(key)
+    except RulesStoreError as exc:
+        print(f"无法删除事实：{exc}", file=sys.stderr)
+        raise typer.Exit(1) from exc
+    if removed:
         print(f"已删除事实 {key}，rules.md 已按剩余事实重建。")
         return
     inventory = _personalization_inventory()
@@ -3601,7 +3614,7 @@ def personalization_clear(
     yes: bool = typer.Option(False, "--yes", help="Confirm deleting every fact and the rules file"),
 ) -> None:
     """Delete every learned fact and the rendered rules text."""
-    from iterate_harness.personalization.rules import clear_facts
+    from iterate_harness.personalization.rules import RulesStoreError, clear_facts
 
     if not yes:
         print(
@@ -3609,7 +3622,11 @@ def personalization_clear(
             file=sys.stderr,
         )
         raise typer.Exit(2)
-    removed = clear_facts()
+    try:
+        removed = clear_facts()
+    except RulesStoreError as exc:
+        print(f"无法清空事实：{exc}", file=sys.stderr)
+        raise typer.Exit(1) from exc
     print(f"已清空 {removed} 条事实，并删除 rules.md（下次会话会重新积累）。")
 
 
@@ -3642,6 +3659,348 @@ def personalization_export(
         print(f"已写入 {target}")
         return
     print(text, end="" if text.endswith("\n") else "\n")
+
+
+# ---- mcp (server workbench) subcommands ----
+
+
+def _mcp_project_root(project_root: str | None) -> str:
+    """Resolve the project root used by the MCP workbench commands."""
+    return str(Path(project_root).expanduser()) if project_root else str(Path.cwd())
+
+
+def _mcp_timeout_seconds(timeout_ms: int) -> float:
+    """Convert the CLI's millisecond budget to seconds (reject non-positive)."""
+    value = _typer_int(timeout_ms)
+    if value <= 0:
+        raise typer.BadParameter("--timeout-ms must be a positive integer")
+    return value / 1000.0
+
+
+def _mcp_server_filter(server: object) -> list[str]:
+    """Normalize the repeatable ``--server`` option for direct Python calls."""
+    if isinstance(server, list):
+        return [str(item).strip() for item in server if str(item).strip()]
+    return []
+
+
+def _mcp_inventory(
+    project_root: str | None,
+    *,
+    probe: bool,
+    servers: object,
+    timeout_ms: int,
+) -> dict[str, Any]:
+    from iterate_harness.mcp.inventory import build_mcp_inventory
+
+    return build_mcp_inventory(
+        _mcp_project_root(project_root),
+        probe=probe,
+        only=_mcp_server_filter(servers),
+        timeout_seconds=_mcp_timeout_seconds(timeout_ms),
+    )
+
+
+def _mcp_has_failures(inventory: dict[str, Any]) -> bool:
+    summary = inventory.get("summary") or {}
+    return bool(
+        inventory.get("has_problems")
+        or summary.get("failed")
+        or summary.get("invalid")
+    )
+
+
+@mcp_app.command("status")
+def mcp_status(
+    project_root: str | None = typer.Option(
+        None,
+        "--project-root",
+        "--project",
+        help="Project whose settings/plugins define the MCP servers (default: current directory)",
+    ),
+    server: list[str] = typer.Option(
+        [],
+        "--server",
+        "-s",
+        help="Only inspect this server (repeatable; unknown names exit 2)",
+    ),
+    offline: bool = typer.Option(
+        False,
+        "--offline",
+        help="Do not start any server; show the static configuration only",
+    ),
+    timeout_ms: int = typer.Option(
+        15000,
+        "--timeout-ms",
+        help="Per-server probe budget in milliseconds (default 15000, capped at 300000)",
+    ),
+    as_json: bool = typer.Option(
+        False,
+        "--json",
+        help="Emit the inventory as JSON (for scripts / CI)",
+    ),
+) -> None:
+    """Start each configured MCP server once and report its live state.
+
+    Answers "is my MCP server connected, what tools does it expose, and why did
+    it fail?" — something the static ``ih capabilities`` inventory cannot do
+    because it never starts a process. Every probe is bounded by
+    ``--timeout-ms``; a failure prints a copyable remedy instead of a stack
+    trace. Exit code: 0 when every inspected server connected, 1 when one
+    failed or the configuration is invalid, 2 for an unknown ``--server``.
+
+    Examples:
+        ih mcp status
+        ih mcp status --server filesystem --json
+        ih mcp status --offline --project-root /path/to/repo
+    """
+    from iterate_harness.mcp.inventory import (
+        UnknownMcpServerError,
+        render_mcp_inventory,
+    )
+
+    try:
+        inventory = _mcp_inventory(
+            project_root,
+            probe=not _typer_flag(offline),
+            servers=server,
+            timeout_ms=timeout_ms,
+        )
+    except UnknownMcpServerError as exc:
+        print(str(exc), file=sys.stderr)
+        raise typer.Exit(2) from exc
+
+    if _typer_flag(as_json):
+        print(json.dumps(inventory, ensure_ascii=False, indent=2))
+    else:
+        print(render_mcp_inventory(inventory))
+    if _mcp_has_failures(inventory):
+        raise typer.Exit(1)
+    raise typer.Exit(0)
+
+
+@mcp_app.command("list")
+def mcp_list(
+    project_root: str | None = typer.Option(
+        None,
+        "--project-root",
+        "--project",
+        help="Project whose settings/plugins define the MCP servers (default: current directory)",
+    ),
+    server: list[str] = typer.Option(
+        [], "--server", "-s", help="Only list this server (repeatable)"
+    ),
+    as_json: bool = typer.Option(
+        False, "--json", help="Emit the inventory as JSON (for scripts / CI)"
+    ),
+) -> None:
+    """List configured MCP servers without starting them (offline alias).
+
+    This is ``ih mcp status --offline``: it validates commands/URLs/cwd but
+    never launches a process, so it is safe in CI or on a machine where the
+    server binary is not installed yet.
+    """
+    from iterate_harness.mcp.inventory import (
+        UnknownMcpServerError,
+        render_mcp_inventory,
+    )
+
+    try:
+        inventory = _mcp_inventory(
+            project_root, probe=False, servers=server, timeout_ms=15000
+        )
+    except UnknownMcpServerError as exc:
+        print(str(exc), file=sys.stderr)
+        raise typer.Exit(2) from exc
+
+    if _typer_flag(as_json):
+        print(json.dumps(inventory, ensure_ascii=False, indent=2))
+    else:
+        print(render_mcp_inventory(inventory))
+    if _mcp_has_failures(inventory):
+        raise typer.Exit(1)
+    raise typer.Exit(0)
+
+
+@mcp_app.command("tools")
+def mcp_tools_cmd(
+    project_root: str | None = typer.Option(
+        None,
+        "--project-root",
+        "--project",
+        help="Project whose settings/plugins define the MCP servers (default: current directory)",
+    ),
+    server: list[str] = typer.Option(
+        [], "--server", "-s", help="Only probe this server (repeatable)"
+    ),
+    timeout_ms: int = typer.Option(
+        15000,
+        "--timeout-ms",
+        help="Per-server probe budget in milliseconds (default 15000, capped at 300000)",
+    ),
+    as_json: bool = typer.Option(
+        False, "--json", help="Emit the inventory as JSON (for scripts / CI)"
+    ),
+) -> None:
+    """Probe the servers and list only the tools they expose.
+
+    Use it to discover the exact tool name and required arguments before
+    ``ih mcp call``. Exit code: 0 when at least one tool was discovered and no
+    server failed, 1 otherwise, 2 for an unknown ``--server``.
+    """
+    from iterate_harness.mcp.inventory import (
+        UnknownMcpServerError,
+        render_mcp_tools,
+    )
+
+    try:
+        inventory = _mcp_inventory(
+            project_root, probe=True, servers=server, timeout_ms=timeout_ms
+        )
+    except UnknownMcpServerError as exc:
+        print(str(exc), file=sys.stderr)
+        raise typer.Exit(2) from exc
+
+    if _typer_flag(as_json):
+        print(json.dumps(inventory, ensure_ascii=False, indent=2))
+    else:
+        print(render_mcp_tools(inventory))
+    no_tools = not (inventory.get("summary") or {}).get("tools")
+    if no_tools or _mcp_has_failures(inventory):
+        raise typer.Exit(1)
+    raise typer.Exit(0)
+
+
+@mcp_app.command("call")
+def mcp_call_cmd(
+    server: str = typer.Argument(..., help="Configured MCP server name"),
+    tool: str = typer.Argument(..., help="Tool name (see `ih mcp tools`)"),
+    args: str = typer.Option(
+        "{}", "--args", help="Tool arguments as a JSON object (default: {})"
+    ),
+    project_root: str | None = typer.Option(
+        None,
+        "--project-root",
+        "--project",
+        help="Project whose settings/plugins define the MCP servers (default: current directory)",
+    ),
+    timeout_ms: int = typer.Option(
+        15000,
+        "--timeout-ms",
+        help="Connection/call budget in milliseconds (default 15000, capped at 300000)",
+    ),
+    as_json: bool = typer.Option(
+        False, "--json", help="Emit {server, tool, result} as JSON"
+    ),
+) -> None:
+    """Call one MCP tool once and print its output.
+
+    Starts the server, runs the tool, then shuts the server down again — the
+    operator can test a tool without spending a model turn. The server name is
+    validated against the configured set (a typo suggests close matches), and
+    the exit code distinguishes a usage error (2) from a call failure (1).
+
+    Examples:
+        ih mcp call fixture hello --args '{"name": "world"}'
+    """
+    from iterate_harness.mcp.inventory import (
+        McpCallError,
+        UnknownMcpServerError,
+        call_mcp_tool,
+        load_mcp_runtime_configs,
+    )
+
+    try:
+        arguments = json.loads(args)
+    except json.JSONDecodeError as exc:
+        raise typer.BadParameter(f"--args is not valid JSON: {exc}") from exc
+    if not isinstance(arguments, dict):
+        raise typer.BadParameter("--args must be a JSON object, e.g. '{\"name\": \"x\"}'")
+
+    try:
+        configs = load_mcp_runtime_configs(_mcp_project_root(project_root))
+        result = call_mcp_tool(
+            configs,
+            server,
+            tool,
+            arguments,
+            timeout_seconds=_mcp_timeout_seconds(timeout_ms),
+        )
+    except UnknownMcpServerError as exc:
+        print(str(exc), file=sys.stderr)
+        raise typer.Exit(2) from exc
+    except McpCallError as exc:
+        print(str(exc), file=sys.stderr)
+        raise typer.Exit(1) from exc
+
+    if _typer_flag(as_json):
+        print(
+            json.dumps(
+                {"server": server, "tool": tool, "result": result},
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    else:
+        print(result)
+    raise typer.Exit(0)
+
+
+@mcp_app.command("read")
+def mcp_read_cmd(
+    server: str = typer.Argument(..., help="Configured MCP server name"),
+    uri: str = typer.Argument(..., help="Resource URI (see `ih mcp status`)"),
+    project_root: str | None = typer.Option(
+        None,
+        "--project-root",
+        "--project",
+        help="Project whose settings/plugins define the MCP servers (default: current directory)",
+    ),
+    timeout_ms: int = typer.Option(
+        15000,
+        "--timeout-ms",
+        help="Connection/read budget in milliseconds (default 15000, capped at 300000)",
+    ),
+    as_json: bool = typer.Option(
+        False, "--json", help="Emit {server, uri, content} as JSON"
+    ),
+) -> None:
+    """Read one MCP resource once and print its text.
+
+    Complements ``ih mcp tools`` (tools) and ``ih mcp status`` (inventory) for
+    servers that expose resources. Exit code: 2 for an unknown server, 1 for a
+    connection/read failure.
+    """
+    from iterate_harness.mcp.inventory import (
+        McpCallError,
+        UnknownMcpServerError,
+        load_mcp_runtime_configs,
+        read_mcp_resource,
+    )
+
+    try:
+        configs = load_mcp_runtime_configs(_mcp_project_root(project_root))
+        content = read_mcp_resource(
+            configs, server, uri, timeout_seconds=_mcp_timeout_seconds(timeout_ms)
+        )
+    except UnknownMcpServerError as exc:
+        print(str(exc), file=sys.stderr)
+        raise typer.Exit(2) from exc
+    except McpCallError as exc:
+        print(str(exc), file=sys.stderr)
+        raise typer.Exit(1) from exc
+
+    if _typer_flag(as_json):
+        print(
+            json.dumps(
+                {"server": server, "uri": uri, "content": content},
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    else:
+        print(content)
+    raise typer.Exit(0)
 
 
 @app.command("setup")

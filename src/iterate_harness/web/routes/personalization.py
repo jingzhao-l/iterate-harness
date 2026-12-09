@@ -24,7 +24,7 @@ from ...personalization.inventory import (
     build_personalization_inventory,
     personalization_to_markdown,
 )
-from ...personalization.rules import clear_facts, remove_fact
+from ...personalization.rules import RulesStoreError, clear_facts, remove_fact
 from ..roots import resolve_project_root
 from ..schemas import PersonalizationView
 from ..security import AuditLog
@@ -98,7 +98,11 @@ def delete_personalization_fact(
             detail="personalization fact removal requires confirm=true (secondary confirmation)",
         )
     root = resolve_project_root(request, project_root)
-    if not remove_fact(key):
+    try:
+        removed_one = remove_fact(key)
+    except RulesStoreError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if not removed_one:
         raise HTTPException(status_code=404, detail=f"fact not found: {key}")
     AuditLog(root).record("personalization.remove-fact", key)
     return {
@@ -121,7 +125,10 @@ def delete_personalization_facts(
             detail="personalization clear requires confirm=true (secondary confirmation)",
         )
     root = resolve_project_root(request, project_root)
-    removed = clear_facts()
+    try:
+        removed = clear_facts()
+    except RulesStoreError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     AuditLog(root).record(
         "personalization.clear-facts", "*", summary={"removed": removed}
     )

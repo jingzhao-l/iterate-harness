@@ -2255,3 +2255,104 @@ button.chip:hover {
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* ---- MCP server workbench (design §17.3 P21) ---- */
+.mcp-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.mcp-card-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.mcp-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.mcp-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.mcp-timeout {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.mcp-timeout select {
+  width: auto;
+  min-width: 7rem;
+}
+.mcp-target {
+  overflow-wrap: anywhere;
+}
+.mcp-server-target {
+  margin: 10px 0;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  font-size: 12px;
+}
+.mcp-problem {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0;
+}
+.mcp-issue {
+  color: var(--critical);
+  font-size: 13px;
+}
+.mcp-detail {
+  margin: 8px 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.mcp-subhead {
+  font-size: 13px;
+  margin: 16px 0 6px;
+  color: var(--heading);
+}
+.mcp-tool-list,
+.mcp-resource-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+.mcp-tool-list li,
+.mcp-resource-list li {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.mcp-tool-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.mcp-tool-name {
+  font-family: var(--mono);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.mcp-tool-desc {
+  color: var(--text-muted);
+  font-size: 13px;
+  margin-top: 4px;
+}

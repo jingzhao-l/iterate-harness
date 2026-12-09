@@ -24,6 +24,7 @@ import type {
   MemoryCreateInput,
   MemoryEntryDetail,
   MemoryView,
+  McpView,
   OperationResult,
   PermissionCheckInput,
   PermissionCheckView,
@@ -537,6 +538,21 @@ export const api = {
   // Read-only and network-free.
   capabilities: (projectRoot?: string): Promise<CapabilitiesView> =>
     request<CapabilitiesView>(`/capabilities${buildQuery(projectRoot)}`),
+
+  // MCP server workbench: configured servers plus their live state, tools and
+  // resources. With `probe` false no process is started; with `only` the probe
+  // is narrowed to those servers. Each probe is bounded by `timeoutMs`.
+  mcp: (
+    projectRoot?: string,
+    opts: { probe?: boolean; only?: string[]; timeoutMs?: number } = {},
+  ): Promise<McpView> =>
+    request<McpView>(
+      `/mcp${buildQuery(projectRoot, {
+        probe: opts.probe ? "true" : undefined,
+        only: opts.only && opts.only.length > 0 ? opts.only.join(",") : undefined,
+        timeout_ms: opts.timeoutMs,
+      })}`,
+    ),
 
   // Permission policy + decision simulator. Returns the merged policy the
   // engine enforces (settings lists + iterate boundaries) and answers "would

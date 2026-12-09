@@ -121,6 +121,39 @@ def test_clear_requires_yes_then_clears(isolated_store: Path) -> None:
     assert not (isolated_store / "facts.json").exists()
 
 
+def test_non_regular_store_reports_a_remedy_not_a_traceback(
+    isolated_store: Path,
+) -> None:
+    """A directory named facts.json must be explainable from the CLI."""
+    (isolated_store / "facts.json").mkdir(parents=True)
+
+    removed = invoke("remove", "ip_address:10.0.0.1", "--yes")
+    assert removed.exit_code == 1
+    assert "无法删除事实" in removed.output
+    assert "not a regular file" in removed.output
+    assert "Traceback" not in removed.output
+    assert (isolated_store / "facts.json").is_dir()
+
+    cleared = invoke("clear", "--yes")
+    assert cleared.exit_code == 1
+    assert "无法清空事实" in cleared.output
+    assert "Traceback" not in cleared.output
+    assert (isolated_store / "facts.json").is_dir()
+
+
+def test_list_classifies_malformed_rows_without_calling_them_corrupt(
+    isolated_store: Path,
+) -> None:
+    isolated_store.mkdir(parents=True)
+    (isolated_store / "facts.json").write_text(
+        json.dumps({"facts": [{"value": "no-key"}]}), encoding="utf-8"
+    )
+    result = invoke("list")
+    assert result.exit_code == 0, result.output
+    assert "[facts_rows]" in result.output
+    assert "[facts_json]" not in result.output
+
+
 def test_export_json_to_stdout(isolated_store: Path) -> None:
     _seed()
     result = invoke("export", "--format", "json")

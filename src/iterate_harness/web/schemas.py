@@ -1276,6 +1276,79 @@ class PersonalizationView(BaseModel):
     summary: dict[str, Any] = Field(default_factory=dict)
 
 
+class McpToolRow(BaseModel):
+    """One tool exposed by a probed MCP server (design §17.3 P21)."""
+
+    server: str
+    name: str
+    description: str = ""
+    required: list[str] = Field(default_factory=list)
+    optional: list[str] = Field(default_factory=list)
+
+
+class McpResourceRow(BaseModel):
+    """One resource exposed by a probed MCP server."""
+
+    server: str
+    name: str = ""
+    uri: str
+    description: str = ""
+
+
+class McpServerRow(BaseModel):
+    """One configured MCP server plus its static and live state.
+
+    ``state`` is ``connected`` / ``failed`` after a probe, ``not_probed`` when
+    only the static configuration was read, and ``invalid`` when the command or
+    URL cannot work at all.
+    """
+
+    name: str
+    transport: str = "unknown"
+    target: str = "configured"
+    source: str = ""
+    source_label: str = ""
+    status: str = "ok"
+    state: str = "not_probed"
+    detail: str = ""
+    issues: list[str] = Field(default_factory=list)
+    remedy: str = ""
+    auth_configured: bool = False
+    elapsed_ms: int | None = None
+    tools: list[McpToolRow] = Field(default_factory=list)
+    resources: list[McpResourceRow] = Field(default_factory=list)
+    tool_count: int = 0
+    resource_count: int = 0
+
+
+class McpProblem(BaseModel):
+    """A settings/plugin/config failure or an invalid server."""
+
+    kind: str
+    name: str
+    detail: str
+    remedy: str = ""
+
+
+class McpView(BaseModel):
+    """Live MCP server workbench (design §17.3 P21).
+
+    Shared by ``ih mcp status`` and ``GET /api/v1/mcp``. With ``probe=false``
+    no process is started; ``servers[].remedy`` always explains the next step.
+    """
+
+    project_root: str
+    generated_at: str
+    probe: bool = False
+    timeout_seconds: float = 15.0
+    summary: dict[str, Any] = Field(default_factory=dict)
+    has_problems: bool = False
+    problems: list[McpProblem] = Field(default_factory=list)
+    servers: list[McpServerRow] = Field(default_factory=list)
+    tools: list[McpToolRow] = Field(default_factory=list)
+    resources: list[McpResourceRow] = Field(default_factory=list)
+
+
 __all__ = [
     "AgentRow",
     "AgentsView",
@@ -1316,6 +1389,11 @@ __all__ = [
     "MemoryInjectionView",
     "MemoryProblem",
     "MemoryView",
+    "McpProblem",
+    "McpResourceRow",
+    "McpServerRow",
+    "McpToolRow",
+    "McpView",
     "OperationResult",
     "PersonalizationFact",
     "PersonalizationProblem",

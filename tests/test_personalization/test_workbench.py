@@ -16,6 +16,7 @@ import pytest
 from iterate_harness.personalization import inventory as inventory_module
 from iterate_harness.personalization import rules as rules_module
 from iterate_harness.personalization.rules import (
+    RulesStoreError,
     clear_facts,
     load_facts,
     load_facts_with_problem,
@@ -113,6 +114,77 @@ def test_malformed_rows_are_skipped_and_deduplicated(isolated_store: Path) -> No
     assert isinstance(facts, list) and len(facts) == 1
     assert facts[0]["confidence"] == 0.9
     assert problem is not None and "skipped" in problem
+
+
+def test_malformed_rows_are_not_reported_as_corrupt_json(isolated_store: Path) -> None:
+    """A bad row must not tell the operator to delete every recoverable fact."""
+    isolated_store.mkdir(parents=True)
+    (isolated_store / "facts.json").write_text(
+        json.dumps(
+            {
+                "facts": [
+                    _fact("ip_address:10.0.0.1", "10.0.0.1"),
+                    {"value": "row-without-a-key"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    view = inventory_module.build_personalization_inventory()
+    kinds = [item["kind"] for item in view["problems"]]
+    assert "facts_rows" in kinds
+    assert "facts_json" not in kinds
+    problem = next(item for item in view["problems"] if item["kind"] == "facts_rows")
+    assert "skipped 1 malformed" in problem["detail"]
+    assert "保留其余事实" in problem["remedy"]
+    # The valid row is still visible and removable.
+    assert [fact["key"] for fact in view["facts"]] == ["ip_address:10.0.0.1"]
+
+
+def test_non_regular_facts_path_raises_typed_error_without_deleting_it(
+    isolated_store: Path,
+) -> None:
+    """A directory named facts.json is a repair task, not a traceback."""
+    (isolated_store / "facts.json").mkdir(parents=True)
+
+    with pytest.raises(RulesStoreError) as excinfo:
+        clear_facts()
+    assert "not a regular file" in str(excinfo.value)
+    assert "mv " in str(excinfo.value)
+    assert (isolated_store / "facts.json").is_dir()
+
+    with pytest.raises(RulesStoreError):
+        remove_fact("ip_address:10.0.0.1")
+    assert (isolated_store / "facts.json").is_dir()
+
+
+def test_non_regular_rules_path_blocks_removal_before_any_write(
+    isolated_store: Path,
+) -> None:
+    save_facts({"facts": [_fact("ip_address:10.0.0.1", "10.0.0.1")]})
+    (isolated_store / "rules.md").mkdir()
+
+    with pytest.raises(RulesStoreError) as excinfo:
+        remove_fact("ip_address:10.0.0.1")
+    assert "rules file" in str(excinfo.value)
+    # The facts file is untouched: validation happens before the write.
+    remaining = load_facts()["facts"]
+    assert isinstance(remaining, list)
+    assert [fact["key"] for fact in remaining] == ["ip_address:10.0.0.1"]
+    assert (isolated_store / "rules.md").is_dir()
+
+
+def test_session_hook_tolerates_a_non_regular_store(isolated_store: Path) -> None:
+    """Store collisions must never break session teardown."""
+    (isolated_store / "facts.json").mkdir(parents=True)
+
+    class Message:
+        def __init__(self, text: str) -> None:
+            self.content = [{"text": text}]
+
+    assert update_rules_from_session([Message("ssh deploy@10.1.2.3")]) == 0
+    assert (isolated_store / "facts.json").is_dir()
 
 
 def test_merge_facts_keeps_the_higher_confidence_value() -> None:

@@ -338,6 +338,12 @@ ih personalization show ip_address:10.0.0.1
 ih personalization remove ip_address:10.0.0.1 --yes   # rebuilds rules.md from the rest
 ih personalization clear --yes      # forget every learned fact (recovery from a corrupt store)
 ih personalization export --format markdown --output rules.md
+ih mcp status                      # start each configured MCP server once: state, tools, resources
+ih mcp status --offline            # static validation only (never starts a process)
+ih mcp status --server filesystem --timeout-ms 60000 --json
+ih mcp tools                       # probe and list only the discovered tool contracts
+ih mcp call filesystem read_file --args '{"path": "README.md"}'
+ih mcp read filesystem file:///repo/README.md
 ```
 
 ### Team & live workers
@@ -399,6 +405,7 @@ ih iterate hook install   # managed pre-commit hook: 1-round changed-only gate
 - **Cron scheduler daemon** — `ih iterate cron start|stop|status|history` manages the background daemon that executes scheduled jobs — start it once, scheduled reviews keep running unattended, historizable (`--limit`, `--json`).
 - **Environment self-check** — `ih doctor` diagnoses the local machine in one network-free pass: interpreter floor, package import, config parse, active-profile credential presence (never the secret itself), data-dir writability, project/git state, iterate config + trusted validation commands, run-lease state, Docker sandbox availability and the pre-commit hook — each with an executable `remedy`. Exit code is CI-friendly (1 on a hard failure, or on any warning with `--strict`); `--json` is for scripts. The WebUI **自检** page (`g k`) renders the same report, so "is this machine ready to iterate?" no longer needs a terminal.
 - **Capability inventory** — `ih capabilities` answers "what can this project's agent actually use, and why is a capability missing?" in one network-free read: every registered tool (with required/optional schema arguments), slash command (read-only / stateful), bundled/user/plugin skill, enabled plugin and MCP server config, plus static MCP checks for a missing executable, malformed URL or missing `cwd` — each problem carries a copyable remedy. `--json` is stable for scripts and `--strict` exits 1 on any problem, so a broken MCP server fails CI before a run does. The WebUI **Capabilities** page (`g n`) is the same inventory with category chips, search and a problem-first table; it never starts a server, model or tool.
+- **MCP server workbench** — the static capability list can say "the command exists and the URL parses", but not "is the server actually connected, what tools does it expose, and why did it fail?". `ih mcp status|list|tools|call|read` and the WebUI **MCP 服务** page (`g q`) answer that with an explicit, bounded probe: each configured server is started once, its tools and resources are listed, then it is shut down again. Nothing starts until asked, `--offline`/`probe=false` only validates the configuration, and every probe is clamped by `--timeout-ms` (default 15 s, max 300 s) so a hung server cannot pin a terminal or the console. Failures carry a copyable remedy instead of a stack trace; a statically invalid server is reported as `invalid config` and is not started; names come from the same merge as a real run (settings + enabled plugins, plugin servers namespaced) with provenance shown; URLs and error details are redacted (userinfo password, sensitive query parameters, header/env secrets) so a hosted endpoint's token never reaches a log or the page. `ih mcp call` / `ih mcp read` run one tool or resource without spending a model turn, and the page offers the same one-shot command per tool/resource. Read-only with respect to the project and settings; the WebUI never probes unless the operator clicks 探测.
 - **Audit trail** — `ih audit` reads the console's full audit journal (`.iterate/web-audit.jsonl`): every mutating operation with timestamp, action, target and parameter summary, filtered by action prefix / target substring / start time, paged newest-first, and exported as Markdown / CSV / JSON for a spreadsheet or an incident report. The WebUI **审计** page (`g u`) is the same reader with the filters in the browser, so "who changed what, when?" no longer needs a terminal.
 - **Project memory bank** — the engine injects persistent project memory (a `MEMORY.md` index plus topic files, under the harness data dir) into every runtime prompt, but until now the operator could only see it from the REPL's `/memory` command. `ih memory list|search|show|preview|add|remove` and the WebUI **记忆** page (`g m`) expose the same bank read-only, run the engine's own relevance search, and preview — through the *same code path as the prompt* — exactly what the model would be told for a task, including which memories were clipped by the per-file budget. `ih memory add`/the console's create form refuse to overwrite an existing file unless asked, so a stray save never silently replaces remembered context.
 - **Skills workbench** — skills are the main extensibility surface, but until now the only views were the flat capability list and the REPL's `/skills` command. Neither could answer "which definition is effective?", "why did my custom `review` skill not replace the bundled one?", "what is actually in the file the model reads?", or "is this SKILL.md malformed?". `ih skills` / `ih skills list|show|validate` and the WebUI **技能** page (`g y`) replay the loader's exact layer order (bundled → user → extra → plugin) and show the **effective** definition, every fully **shadowed** one, every lookup-key **conflict**, and frontmatter/encoding **problems** with copyable remedies. `show` prints the resolved metadata and full (bounded) content; unknown names get close-match suggestions; `validate --strict` is a CI gate (0 healthy, 1 problems or warnings). Read-only: no skill is executed and no directory is created. The same check runs inside `ih doctor` (`skills`).
@@ -411,7 +418,7 @@ ih iterate hook install   # managed pre-commit hook: 1-round changed-only gate
 
 `ih web serve` starts a loopback-only console (`--project <root>` to pin a
 project, `--no-browser` for servers). Pages: Dashboard, Runs timeline, Trend,
-**Run diff**, **Gate**, **Schedules**, **Capabilities**, **技能 (skills)**, **本地规则 (personalization)**, **验证 (validation)**, **自检 (doctor)**,
+**Run diff**, **Gate**, **Schedules**, **Capabilities**, **技能 (skills)**, **MCP 服务 (mcp)**, **本地规则 (personalization)**, **验证 (validation)**, **自检 (doctor)**,
 **审计 (audit)**, **记忆 (memory)**, **生命周期钩子 (hooks)**, **权限 (permissions)**, **防御守卫 (defense)**, Workspaces, **Team**, Checkpoints,
 Budget & Rate, Config, Reports. The **Trend**
 page (`g t` shortcut) renders the same per-run new/fixed/regressed history and
@@ -464,6 +471,20 @@ each broken loader or MCP config with a copyable remedy — a missing executable
 or malformed URL is visible here before a live run turns it into a failed call.
 It is read-only and network-free: no MCP server is started and no model or tool
 is invoked.
+
+The **MCP 服务** page (`g q`) is the live counterpart of that static inventory
+and the console's half of `ih mcp status`: the configured servers from the same
+settings + plugin merge as a real run, with provenance, transport, redacted
+target, auth presence and a status chip. Nothing is started on load — the page
+first shows the static read and offers 探测全部 / 探测此服务; a probe starts
+that server once, lists its tools (required/optional arguments) and resources,
+then closes it, all within the chosen budget (5 / 15 / 60 s). Failures and
+invalid configs lead the page with the exact issue and a copyable remedy;
+every tool and resource also carries its one-shot `ih mcp call` / `ih mcp read`
+command. Search spans names, targets, tools, resources and errors; status chips
+filter connected / failed / invalid / not probed. Probing one card merges only
+that server's result, so the rest of the list stays visible. The page never
+writes settings and never calls a model.
 
 The **验证** page (`g l`) is the console's half of `ih iterate validate`: the
 exact-match trusted command inventory, grouped as configured, with a filter and
@@ -738,6 +759,8 @@ src/iterate_harness/
 │   └── assumptions.py  # assumption audit trail → decision log
 ├── engine/             # kernel agent loop (upstream + iterate control block)
 ├── permissions/        # checker + iterate auto-assembly (protected_paths …)
+├── mcp/                # MCP clients + settings/plugin config merge
+│   └── inventory.py    # live probe, tools/resources, ih mcp + GET /api/v1/mcp
 ├── tools/iterate_tools.py  # the seven iterate_* tools
 └── ui/                 # React TUI backend host + review_progress protocol
 ```

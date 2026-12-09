@@ -1246,3 +1246,66 @@ export interface PersonalizationView {
   problems: PersonalizationProblem[];
   summary: Record<string, number | boolean>;
 }
+
+// ---- MCP server workbench (live probe of configured servers) ----
+
+export interface McpTool {
+  server: string;
+  name: string;
+  description: string;
+  required: string[];
+  optional: string[];
+}
+
+export interface McpResource {
+  server: string;
+  name: string;
+  uri: string;
+  description: string;
+}
+
+export type McpServerState =
+  | "connected"
+  | "failed"
+  | "invalid"
+  | "not_probed"
+  | string;
+
+export interface McpServer {
+  name: string;
+  transport: string;
+  target: string;
+  source: string;
+  source_label: string;
+  status: string;
+  state: McpServerState;
+  detail: string;
+  issues: string[];
+  remedy: string;
+  auth_configured: boolean;
+  elapsed_ms: number | null;
+  tools: McpTool[];
+  resources: McpResource[];
+  tool_count: number;
+  resource_count: number;
+}
+
+export interface McpProblem {
+  kind: string;
+  name: string;
+  detail: string;
+  remedy: string;
+}
+
+export interface McpView {
+  project_root: string;
+  generated_at: string;
+  probe: boolean;
+  timeout_seconds: number;
+  summary: Record<string, number>;
+  has_problems: boolean;
+  problems: McpProblem[];
+  servers: McpServer[];
+  tools: McpTool[];
+  resources: McpResource[];
+}

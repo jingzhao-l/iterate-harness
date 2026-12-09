@@ -37,6 +37,16 @@ _RULES_FILE = _RULES_DIR / "rules.md"
 _FACTS_FILE = _RULES_DIR / "facts.json"
 
 
+class RulesStoreError(RuntimeError):
+    """A rules/facts path exists but cannot be used as a regular file.
+
+    The workbench is a repair tool, so it must explain a filesystem collision
+    instead of leaking ``IsADirectoryError``/``FileExistsError`` or deleting a
+    directory that happens to be named ``rules.md``. Callers map this to a
+    copyable remedy (CLI exit 1, HTTP 409) rather than a traceback.
+    """
+
+
 def rules_path() -> Path:
     """Return the rules markdown path (resolved at call time for tests)."""
     return _RULES_FILE
@@ -53,7 +63,48 @@ def lock_path() -> Path:
 
 
 def _ensure_dir() -> None:
+    if _RULES_DIR.exists() and not _RULES_DIR.is_dir():
+        raise RulesStoreError(
+            f"rules directory exists but is not a directory: {_RULES_DIR}. "
+            f"Move it aside and retry; the store will not delete it."
+        )
     _RULES_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def _ensure_regular_target(path: Path, label: str) -> None:
+    """Refuse to overwrite/delete a non-regular file (directory, FIFO, ...)."""
+    if (path.exists() or path.is_symlink()) and not is_regular_file(path):
+        raise RulesStoreError(
+            f"{label} exists but is not a regular file: {path}. "
+            f"Move it aside first (for example `mv {path} {path}.bak`), then retry; "
+            f"refusing to delete or overwrite it."
+        )
+
+
+def _ensure_store_paths_safe() -> None:
+    """Validate both store paths before a destructive operation.
+
+    Checking first keeps ``remove_fact``/``clear_facts`` from deleting one path
+    and then failing on the other, which would leave a half-repaired store.
+    """
+    if _RULES_DIR.exists() and not _RULES_DIR.is_dir():
+        raise RulesStoreError(
+            f"rules directory exists but is not a directory: {_RULES_DIR}. "
+            f"Move it aside and retry; the store will not delete it."
+        )
+    _ensure_regular_target(_FACTS_FILE, "facts file")
+    _ensure_regular_target(_RULES_FILE, "rules file")
+
+
+def _remove_regular_file(path: Path, label: str) -> None:
+    """Unlink a regular file if present; raise for anything else."""
+    if not (path.exists() or path.is_symlink()):
+        return
+    _ensure_regular_target(path, label)
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        pass
 
 
 def load_local_rules() -> str:
@@ -76,6 +127,7 @@ def load_local_rules() -> str:
 
 def save_local_rules(content: str) -> Path:
     """Write local rules markdown atomically."""
+    _ensure_regular_target(_RULES_FILE, "rules file")
     _ensure_dir()
     atomic_write_text(_RULES_FILE, content.strip() + "\n")
     return _RULES_FILE
@@ -129,7 +181,7 @@ def load_facts_with_problem() -> tuple[dict[str, object], str | None]:
     the workbench surfaces with a remedy; session teardown can keep going.
     """
     path = _FACTS_FILE
-    if not path.exists():
+    if not (path.exists() or path.is_symlink()):
         return _empty_facts(), None
     if not is_regular_file(path):
         return _empty_facts(), f"facts file is not a regular file: {path}"
@@ -196,6 +248,7 @@ def _fact_confidence(fact: dict[str, object]) -> float:
 
 def save_facts(facts: dict[str, object]) -> None:
     """Persist extracted facts atomically."""
+    _ensure_regular_target(_FACTS_FILE, "facts file")
     _ensure_dir()
     payload = dict(facts)
     payload["last_updated"] = datetime.now(timezone.utc).isoformat()
@@ -235,18 +288,18 @@ def _write_rules_for(facts: list[dict[str, object]]) -> None:
     if facts:
         save_local_rules(facts_to_rules_markdown(facts))
         return
-    try:
-        _RULES_FILE.unlink()
-    except FileNotFoundError:
-        pass
+    _remove_regular_file(_RULES_FILE, "rules file")
 
 
 def remove_fact(key: str) -> bool:
     """Remove one fact by its stable key and regenerate the rules markdown.
 
     Returns ``False`` when the key is unknown (so the CLI/API can answer 404
-    instead of pretending the removal succeeded).
+    instead of pretending the removal succeeded). Raises
+    :class:`RulesStoreError` when the store is occupied by a non-regular file,
+    because silently returning "not found" would hide the real repair step.
     """
+    _ensure_store_paths_safe()
     with exclusive_file_lock(lock_path()):
         data, _problem = load_facts_with_problem()
         raw_facts = data.get("facts")
@@ -264,21 +317,22 @@ def clear_facts() -> int:
     """Delete every extracted fact and the rendered rules; return the count.
 
     Also removes a corrupt facts file, which is the recovery path when the
-    JSON cannot be parsed.
+    JSON cannot be parsed. A path occupied by a directory (or another
+    non-regular file) is refused with :class:`RulesStoreError` before anything
+    is deleted, so a repair attempt cannot destroy unrelated data.
     """
+    _ensure_store_paths_safe()
     with exclusive_file_lock(lock_path()):
         data, _problem = load_facts_with_problem()
         raw_facts = data.get("facts")
         count = len(raw_facts) if isinstance(raw_facts, list) else 0
-        for path in (_FACTS_FILE, _RULES_FILE):
-            try:
-                path.unlink()
-            except FileNotFoundError:
-                pass
+        _remove_regular_file(_FACTS_FILE, "facts file")
+        _remove_regular_file(_RULES_FILE, "rules file")
         return count
 
 
 __all__ = [
+    "RulesStoreError",
     "clear_facts",
     "facts_path",
     "load_facts",

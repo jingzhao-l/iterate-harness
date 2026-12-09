@@ -15,6 +15,7 @@ from iterate_harness.personalization.inventory import (
     render_personalization_summary,
 )
 from iterate_harness.personalization.rules import (
+    RulesStoreError,
     clear_facts,
     load_facts,
     load_local_rules,
@@ -23,6 +24,7 @@ from iterate_harness.personalization.rules import (
 )
 
 __all__ = [
+    "RulesStoreError",
     "build_personalization_inventory",
     "clear_facts",
     "extract_local_rules",

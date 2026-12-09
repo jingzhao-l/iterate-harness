@@ -213,6 +213,7 @@ def create_app(
     app.include_router(route_modules.control.router, prefix=API_PREFIX)
     app.include_router(route_modules.doctor.router, prefix=API_PREFIX)
     app.include_router(route_modules.capabilities.router, prefix=API_PREFIX)
+    app.include_router(route_modules.mcp.router, prefix=API_PREFIX)
     app.include_router(route_modules.audit.router, prefix=API_PREFIX)
     app.include_router(route_modules.memory.router, prefix=API_PREFIX)
     app.include_router(route_modules.hooks.router, prefix=API_PREFIX)

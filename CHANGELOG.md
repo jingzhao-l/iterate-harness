@@ -2,6 +2,23 @@
 
 All notable changes to iterate-harness should be recorded in this file.
 
+## [2.33.0] - 2026-12-08
+
+**版本判断：minor。** 新增一个用户可感知能力（MCP 服务工作台：CLI `ih mcp status|list|tools|call|read`、一个只读 WebUI 路由、**MCP 服务**页与 `g q` 快捷键），并修复两处个性化存储缺陷；既有命令、参数、API 形状与数据格式均不动（新命令与新路由均为新增），按加法语义判为 minor。
+
+- **MCP 服务器第一次能探测、能读懂失败。** MCP 是 harness 最大的外部扩展面，但此前只有静态能力清单（命令是否存在、URL 是否能解析，永不启动进程）和真实运行里迟到的一次失败工具调用——操作者无法回答「服务器真的连上了吗、它暴露了哪些工具、上次为什么失败、这条工具该怎么单独试」。新增 `mcp/config.py`（settings + 插件配置的唯一合并实现，保留 `settings` / `plugin:<name>` 来源）与 `mcp/inventory.py`：**显式、有界探测**——逐个启动已配置服务器一次，列出工具（必填/可选参数）与资源，随即关闭；`--offline` / `probe=false` 只做静态校验，绝不启动；静态无效的服务器标为 `invalid config` 且不启动；失败给可复制 remedy 而不是堆栈；默认 15s、上限 300s，挂起的服务器不会卡住终端或页面；运行中的事件循环也能安全执行。`ih mcp status|list|tools|call|read`、`GET /api/v1/mcp`（`probe` / `only` / `timeout_ms`，未知服务器 404）与 WebUI **MCP 服务**页（`g q`）共用同一份模型：状态徽标、来源、脱敏目标、耗时、认证是否配置、工具/资源、问题与 remedy、等价命令一键复制；搜索覆盖名称/目标/工具/资源/错误，单卡探测只合并该服务器的结果。`ih mcp call` / `ih mcp read` 不消耗模型轮次即可单独跑一个工具或读一个资源；`status` / `tools` 用退出码 0/1/2 区分全部连接、失败/无效/无工具、未知服务器（拼错时给近似建议）。URL 与错误详情会脱敏（userinfo 密码、敏感查询参数、header/env 密钥），托管端点的 token 不会进入日志或页面。页面只读、不写设置，打开时不启动任何进程。
+- **修复：非普通文件占用存储时，删除/清空抛原始 `IsADirectoryError`。** `rules.md`、`facts.json` 或存储目录被目录/设备占用时，`remove_fact` / `clear_facts` 此前会直接抛底层异常（甚至先删掉一侧、再在另一侧失败，留下半修复状态）。新增 `RulesStoreError` 与写前统一路径校验：非普通文件一律拒绝删除/覆盖并说明如何移走；`ih personalization remove|clear` 退出 1 并给出 remedy，Web 路由返回 409，会话收尾只告警跳过而不是打断收尾。工作台同时把「目录被占用」单独报为 `rules_dir`。
+- **修复：畸形事实行被误标为「JSON 损坏」并建议清空全部。** 缺 `key` 或 `value` 的事实行此前与真正不可解析的 JSON 共用 `facts_json` 标签和「删掉一切」的 remedy，诱导用户清空仍可恢复的事实。现在拆分为 `facts_rows`（只删这些行即可保留其余事实）、`facts_file`（路径被普通文件以外的东西占用）与 `rules_dir`；`rules.md` 不是普通文件时也不再虚假报告 `rules_stale`。
+- **文档同步。** 中英 README 增加 `ih mcp` 示例、工作台能力说明与 **MCP 服务**页（`g q`）段落；`DESIGN-iterate-harness.md` §17.3 增 P21、§17.4 增 `mcp/config.py` / `mcp/inventory.py` / `web/routes/mcp.py` 与 `GET /api/v1/mcp` 契约、文档历史增 v2.33；版本号在 `__init__.py`、`npm/package.json`、`frontend/web/package.json` 与 lock 中同步为 2.33.0。
+
+**核验（本机，2026-12-08）：**
+
+- `pytest tests/ -q` → **3706 passed, 6 skipped**（基线 3670 + 36：MCP 工作台 29、个性化回归 7）。
+- `ruff check src tests scripts` → All checks passed；`mypy src` → Success: no issues found in 301 source files（基线 299 + 2 个新模块）。
+- 前端 `vitest run` → **25 files / 266 tests passed**（基线 24 files / 249 tests；新增 MCP 辅助函数 17 条）；`tsc --noEmit` 通过；`vite build` 成功（100 modules，487.14 kB JS / 32.01 kB CSS）。
+- npm 包装器 `node --test test/bootstrap.test.js` → **68 passed**。
+- 真实 stdio fixture 端到端：`ih mcp status` / `tools` / `call fixture hello --args '{"name":"world"}'` → `fixture-hello:world` / `read fixture://readme` 全部退出 0；Web 路由 static / probe / unknown 三态符合契约（未知服务器 404）。
+
 ## [2.32.0] - 2026-12-07
 
 **版本判断：minor。** 新增一个用户可感知能力（本地环境规则工作台：CLI `ih personalization list|show|remove|clear|export`、四个 WebUI 路由、**本地规则**页与 `g o` 快捷键），并修复三处环境规则存储缺陷；既有命令、参数、API 形状与数据格式均不动（新命令与新路由均为新增），按加法语义判为 minor。

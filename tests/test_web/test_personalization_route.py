@@ -190,3 +190,30 @@ def test_clear_requires_confirm_and_removes_files(
     assert listing["injected"] is False
     audit = (project / ".iterate" / "web-audit.jsonl").read_text(encoding="utf-8")
     assert "personalization.clear-facts" in audit
+
+
+def test_non_regular_store_answers_409_with_a_remedy(
+    client: TestClient, project: Path, isolated_store: Path
+) -> None:
+    """A path collision is a conflict, not a 500 and not a silent 404."""
+    (isolated_store / "facts.json").mkdir(parents=True)
+
+    remove = client.delete(
+        "/api/v1/personalization/fact",
+        params={
+            "project_root": str(project),
+            "key": "ip_address:10.0.0.1",
+            "confirm": "true",
+        },
+    )
+    assert remove.status_code == 409
+    assert "not a regular file" in remove.json()["detail"]
+    assert "mv " in remove.json()["detail"]
+
+    clear = client.delete(
+        "/api/v1/personalization/facts",
+        params={"project_root": str(project), "confirm": "true"},
+    )
+    assert clear.status_code == 409
+    assert (isolated_store / "facts.json").is_dir()
+

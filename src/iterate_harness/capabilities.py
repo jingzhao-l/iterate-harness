@@ -22,11 +22,11 @@ point of the inventory is to explain a broken setup, not to fail because of it.
 from __future__ import annotations
 
 import datetime
-import shutil
 from pathlib import Path
 from typing import Any
 
 from .config.settings import Settings, load_settings
+from .mcp.inventory import mcp_transport_preview, validate_mcp_server
 
 UTC = datetime.timezone.utc
 
@@ -130,79 +130,6 @@ def schema_argument_preview(tool_schema: dict[str, Any]) -> dict[str, Any]:
     )
     optional = sorted(name for name in properties if name not in required)
     return {"required_args": required, "optional_args": optional}
-
-
-def mcp_transport_preview(config: object) -> dict[str, str]:
-    """Return a human-readable transport + target for one MCP config."""
-    if hasattr(config, "type"):
-        transport = str(getattr(config, "type") or "unknown")
-    elif isinstance(config, dict):
-        transport = str(config.get("type") or "unknown")
-    else:
-        transport = "unknown"
-
-    if transport == "stdio":
-        command = getattr(config, "command", None) if not isinstance(config, dict) else config.get("command")
-        args = getattr(config, "args", None) if not isinstance(config, dict) else config.get("args")
-        rendered_args = " ".join(str(item) for item in args) if isinstance(args, list) and args else ""
-        target = " ".join(part for part in (str(command or "").strip(), rendered_args.strip()) if part).strip()
-        return {"transport": "stdio", "target": target or "configured"}
-    if transport in {"http", "ws"}:
-        url = getattr(config, "url", None) if not isinstance(config, dict) else config.get("url")
-        return {"transport": transport, "target": str(url or "").strip() or "configured"}
-    return {"transport": transport, "target": "configured"}
-
-
-def validate_mcp_server(name: str, config: object) -> dict[str, Any]:
-    """Statically validate one MCP server config.
-
-    The checks deliberately mirror what a connection attempt would fail on
-    (missing executable, missing cwd, malformed URL) without performing the
-    connection. ``remedy`` is populated for errors so the CLI/console can show
-    a copyable fix instead of just a red badge.
-    """
-    preview = mcp_transport_preview(config)
-    issues: list[str] = []
-    remedies: list[str] = []
-    transport = preview["transport"]
-
-    if transport == "stdio":
-        command = getattr(config, "command", None) if not isinstance(config, dict) else config.get("command")
-        raw_cwd = getattr(config, "cwd", None) if not isinstance(config, dict) else config.get("cwd")
-        command_text = str(command or "").strip()
-        if not command_text:
-            issues.append("missing command")
-            remedies.append(f"Set `mcp_servers.{name}.command` to an executable (settings.json or the plugin's mcp.json).")
-        elif shutil.which(command_text) is None:
-            issues.append(f"command not found in PATH: {command_text}")
-            remedies.append(
-                f"Install `{command_text}` or change `mcp_servers.{name}.command` to an absolute executable path."
-            )
-        if raw_cwd:
-            resolved_cwd = Path(str(raw_cwd)).expanduser()
-            if not resolved_cwd.exists():
-                issues.append(f"cwd does not exist: {resolved_cwd}")
-                remedies.append(f"Create `{resolved_cwd}` or fix `mcp_servers.{name}.cwd`.")
-    elif transport in {"http", "ws"}:
-        from urllib.parse import urlparse
-
-        raw_url = getattr(config, "url", None) if not isinstance(config, dict) else config.get("url")
-        parsed = urlparse(str(raw_url or "").strip())
-        expected = {"http", "https"} if transport == "http" else {"ws", "wss"}
-        if parsed.scheme not in expected or not parsed.netloc:
-            issues.append(f"invalid {transport} url: {raw_url}")
-            schemes = " or ".join(f"`{scheme}://`" for scheme in sorted(expected))
-            remedies.append(
-                f"Use an absolute URL starting with {schemes} for `mcp_servers.{name}.url`."
-            )
-
-    return {
-        "name": name,
-        **preview,
-        "status": "error" if issues else "ok",
-        "issues": issues,
-        "remedy": " ".join(remedies),
-    }
 
 
 def _problem(kind: str, name: str, detail: str, remedy: str) -> dict[str, str]:

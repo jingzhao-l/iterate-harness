@@ -55,6 +55,39 @@ def _problem(kind: str, detail: str, remedy: str) -> dict[str, str]:
     return {"kind": kind, "detail": detail, "remedy": remedy}
 
 
+def _facts_problem_row(problem: str) -> dict[str, str]:
+    """Classify a facts-store problem with a matching, non-destructive remedy.
+
+    Three very different failures used to share one ``facts_json`` label and a
+    "delete everything" remedy: unparsable JSON, a path occupied by a
+    directory, and rows that were merely missing a key/value. Labeling the last
+    two as corrupt JSON pushed users to erase recoverable facts, so each now
+    gets its own kind and remedy.
+    """
+    if problem.startswith("skipped "):
+        return _problem(
+            "facts_rows",
+            problem,
+            "这些行缺少 key/value，已被忽略且不会注入提示词；在 facts.json 中"
+            "删除这些行即可保留其余事实，或运行 `ih personalization clear --yes` 全部重建。",
+        )
+    if "not a regular file" in problem:
+        return _problem(
+            "facts_file",
+            problem,
+            "facts.json 的位置被目录或设备占用。先把它移走（例如 "
+            "`mv ~/.iterate-harness/local_rules/facts.json "
+            "~/.iterate-harness/local_rules/facts.json.bak`），再重新运行会话或本页；"
+            "工作台不会删除非普通文件。",
+        )
+    return _problem(
+        "facts_json",
+        problem,
+        "修复或删除 facts 文件后重新运行一次会话，或在工作台点「清空全部事实」；"
+        "`ih personalization clear --yes` 也能恢复。",
+    )
+
+
 def build_personalization_inventory() -> dict[str, Any]:
     """Return the read-only local-rules inventory.
 
@@ -70,23 +103,28 @@ def build_personalization_inventory() -> dict[str, Any]:
 
     problems: list[dict[str, str]] = []
     if facts_problem:
-        problems.append(
-            _problem(
-                "facts_json",
-                facts_problem,
-                "修复或删除 facts 文件后重新运行一次会话，或在工作台点「清空全部事实」；"
-                "`ih personalization clear --yes` 也能恢复。",
-            )
-        )
+        problems.append(_facts_problem_row(facts_problem))
 
     rules = load_local_rules()
     rules_file = rules_path()
-    if rules_file.exists() and not rules_file.is_file():
+    store_dir = rules_file.parent
+    if (store_dir.exists() or store_dir.is_symlink()) and not store_dir.is_dir():
+        problems.append(
+            _problem(
+                "rules_dir",
+                f"规则目录不是目录：{store_dir}",
+                f"先把 {store_dir} 移走（例如 `mv {store_dir} {store_dir}.bak`），"
+                f"再重新运行一次会话；工作台不会删除它。",
+            )
+        )
+    rules_non_regular = (rules_file.exists() or rules_file.is_symlink()) and not rules_file.is_file()
+    if rules_non_regular:
         problems.append(
             _problem(
                 "rules_md",
                 f"规则文件不是普通文件：{rules_file}",
-                f"删除 {rules_file} 后重新运行一次会话以重建。",
+                f"先把 {rules_file} 移走（例如 `mv {rules_file} {rules_file}.bak`），"
+                f"再重新运行一次会话以重建；工作台不会删除非普通文件。",
             )
         )
 
@@ -96,7 +134,7 @@ def build_personalization_inventory() -> dict[str, Any]:
     # read text the store does not agree with.
     if facts:
         generated = facts_to_rules_markdown(facts).strip()
-        if generated and rules.strip() != generated:
+        if generated and not rules_non_regular and rules.strip() != generated:
             problems.append(
                 _problem(
                     "rules_stale",
