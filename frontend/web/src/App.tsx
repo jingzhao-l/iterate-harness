@@ -35,6 +35,7 @@ import Validation from "./pages/Validation";
 import Skills from "./pages/Skills";
 import Mcp from "./pages/Mcp";
 import Personalization from "./pages/Personalization";
+import Plugins from "./pages/Plugins";
 
 const NAV_ITEMS = [
   { to: "/", label: "仪表盘", end: true },
@@ -51,6 +52,7 @@ const NAV_ITEMS = [
   { to: "/schedules", label: "定时任务", end: false },
   { to: "/capabilities", label: "能力清单", end: false },
   { to: "/skills", label: "技能", end: false },
+  { to: "/plugins", label: "插件", end: false },
   { to: "/mcp", label: "MCP 服务", end: false },
   { to: "/personalization", label: "本地规则", end: false },
   { to: "/validation", label: "验证", end: false },
@@ -78,6 +80,7 @@ const G_BUFFER_ROUTES: Record<string, string> = {
   s: "/schedules",
   n: "/capabilities",
   y: "/skills",
+  e: "/plugins",
   q: "/mcp",
   o: "/personalization",
   l: "/validation",
@@ -270,6 +273,7 @@ export default function App(): React.JSX.Element {
             <Route path="/schedules" element={<Schedules />} />
             <Route path="/capabilities" element={<Capabilities />} />
             <Route path="/skills" element={<Skills />} />
+            <Route path="/plugins" element={<Plugins />} />
             <Route path="/mcp" element={<Mcp />} />
             <Route path="/personalization" element={<Personalization />} />
             <Route path="/validation" element={<Validation />} />

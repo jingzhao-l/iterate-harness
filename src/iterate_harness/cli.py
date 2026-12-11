@@ -747,6 +747,15 @@ mcp_app = typer.Typer(
         "(status/list/tools/call/read)"
     ),
 )
+plugins_app = typer.Typer(
+    name="plugins",
+    help=(
+        "Inspect, install and remove plugins and their skills/commands/agents/hooks/MCP "
+        "contributions (list/show/validate/install/remove)"
+    ),
+    invoke_without_command=True,
+    no_args_is_help=False,
+)
 
 app.add_typer(auth_app)
 app.add_typer(provider_app)
@@ -761,6 +770,7 @@ app.add_typer(permissions_app)
 app.add_typer(defense_app)
 app.add_typer(personalization_app)
 app.add_typer(mcp_app)
+app.add_typer(plugins_app)
 
 
 # ---- iterate subcommands ----
@@ -6153,6 +6163,331 @@ def skills_validate_cmd(
                 + (f", {len(warnings)} warning(s) ignored" if warnings else "")
             )
     raise typer.Exit(1 if failed else 0)
+
+
+# ---------------------------------------------------------------------------
+# Plugins subcommands (workbench + install/remove)
+# ---------------------------------------------------------------------------
+
+def _plugins_project_root(project_root: str | None) -> str:
+    return str(Path(project_root).expanduser()) if project_root else str(Path.cwd())
+
+
+@plugins_app.callback(invoke_without_command=True)
+def plugins_root_cmd(
+    ctx: typer.Context,
+    project_root: str | None = typer.Option(
+        None,
+        "--project-root",
+        help="Project whose project-level plugins to scan (default: current directory)",
+    ),
+) -> None:
+    """Inspect the plugins the runtime will actually load for this project.
+
+    Bare ``ih plugins`` prints every discovered plugin, its enabled/disabled
+    reason, the skills/commands/agents/tools/hooks/MCP servers it contributes,
+    shadowed bundled skills, and every problem with a copyable remedy. It also
+    shows project plugins the runtime is ignoring because
+    ``allow_project_plugins`` is false — a plugin that used to be invisible.
+
+    Examples:
+        ih plugins
+        ih plugins list --source user
+        ih plugins show demo
+        ih plugins validate --strict
+        ih plugins install ./my-plugin
+        ih plugins remove demo --yes
+    """
+    if ctx.invoked_subcommand is not None:
+        return
+    from iterate_harness.plugins.inventory import (
+        build_plugin_inventory,
+        render_plugin_inventory,
+    )
+
+    inventory = build_plugin_inventory(project_root=_plugins_project_root(project_root))
+    print(render_plugin_inventory(inventory))
+    raise typer.Exit(0)
+
+
+@plugins_app.command("list")
+def plugins_list_cmd(
+    query: str = typer.Option(
+        "",
+        "--query",
+        "-q",
+        help="Match name, directory, description, path and contribution names",
+    ),
+    source: str = typer.Option(
+        "",
+        "--source",
+        help="Filter by source: user, project, extra or invalid",
+    ),
+    project_root: str | None = typer.Option(
+        None,
+        "--project-root",
+        help="Project whose project-level plugins to scan (default: current directory)",
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Emit the inventory as JSON"),
+    limit: int = typer.Option(
+        100,
+        "--limit",
+        min=1,
+        max=1000,
+        help="Max plugins to print (default 100)",
+    ),
+) -> None:
+    """List plugins with source, enabled state and contribution counts.
+
+    Summary counts always describe every plugin; ``--query`` and ``--source``
+    only narrow the printed slice, so a filtered view never hides a problem
+    elsewhere.
+
+    Examples:
+        ih plugins list
+        ih plugins list --source project --json
+        ih plugins list --query fixture
+    """
+    from iterate_harness.plugins.inventory import (
+        build_plugin_inventory,
+        render_plugin_inventory,
+    )
+
+    inventory = build_plugin_inventory(
+        project_root=_plugins_project_root(project_root),
+        query=query,
+        source=source,
+    )
+    if as_json:
+        print(json.dumps(inventory, ensure_ascii=False, indent=2))
+    else:
+        print(render_plugin_inventory(inventory, limit=limit))
+    raise typer.Exit(0)
+
+
+@plugins_app.command("show")
+def plugins_show_cmd(
+    name: str = typer.Argument(..., help="Plugin manifest name or install directory name"),
+    project_root: str | None = typer.Option(
+        None,
+        "--project-root",
+        help="Project whose project-level plugins to scan (default: current directory)",
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Emit the plugin record as JSON"),
+) -> None:
+    """Print one plugin's state, contributions, shadowed skills and problems.
+
+    Unknown names get close-match suggestions and exit 1.
+
+    Examples:
+        ih plugins show demo
+        ih plugins show demo --json
+    """
+    from iterate_harness.plugins.inventory import get_plugin, suggest_plugin_names
+
+    root = _plugins_project_root(project_root)
+    detail = get_plugin(project_root=root, name=name)
+    if detail is None:
+        print(f"Error: plugin not found: {name}", file=sys.stderr)
+        suggestions = suggest_plugin_names(project_root=root, name=name)
+        if suggestions:
+            print("Did you mean: " + ", ".join(suggestions), file=sys.stderr)
+        raise typer.Exit(1)
+    if as_json:
+        print(json.dumps(detail, ensure_ascii=False, indent=2))
+        raise typer.Exit(0)
+    print(
+        f"{detail['name']} {detail['version'] or '(no version)'} "
+        f"[{detail['source_label']}/{'enabled' if detail['enabled'] else 'disabled'}]"
+    )
+    print(f"directory: {detail['directory']}")
+    print(f"path: {detail['path']}")
+    print(f"manifest: {detail['manifest_path']}")
+    print(f"enabled: {detail['enabled']} — {detail['enabled_reason']}")
+    if detail["description"]:
+        print(f"description: {detail['description']}")
+    if detail["load_error"]:
+        print(f"load_error: {detail['load_error']}")
+    for kind, label in (
+        ("skills", "skills"),
+        ("commands", "commands"),
+        ("agents", "agents"),
+        ("tools", "tools"),
+        ("hooks", "hooks"),
+        ("mcp_servers", "MCP servers"),
+    ):
+        items = detail["contributions"].get(kind) or []
+        print(f"{label} ({len(items)}):")
+        for item in items:
+            suffix = f" — {item['description']}" if item.get("description") else ""
+            print(f"  {item['name']}{suffix}")
+    if detail["shadowed_skills"]:
+        print("shadowed skills:")
+        for shadow in detail["shadowed_skills"]:
+            print(f"  {shadow['detail']}")
+    if detail["problems"]:
+        print("problems:")
+        for problem in detail["problems"]:
+            print(f"  [{problem['kind']}] {problem['detail']}")
+            print(f"    remedy: {problem['remedy']}")
+    raise typer.Exit(0)
+
+
+@plugins_app.command("validate")
+def plugins_validate_cmd(
+    project_root: str | None = typer.Option(
+        None,
+        "--project-root",
+        help="Project whose project-level plugins to scan (default: current directory)",
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Emit the findings as JSON"),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Treat warnings (blocked project plugins, orphan dirs, shadows) as failures too",
+    ),
+) -> None:
+    """Check every plugin manifest and contribution file.
+
+    Exit codes: 0 healthy, 1 problems (or warnings with ``--strict``). Suitable
+    as a CI gate before shipping a plugin set.
+
+    Examples:
+        ih plugins validate
+        ih plugins validate --strict --json
+    """
+    from iterate_harness.plugins.inventory import build_plugin_inventory
+
+    inventory = build_plugin_inventory(project_root=_plugins_project_root(project_root))
+    problems = inventory["problems"]
+    warnings = inventory["warnings"]
+    failed = bool(problems) or (strict and bool(warnings))
+    if as_json:
+        print(
+            json.dumps(
+                {
+                    "ok": not failed,
+                    "summary": inventory["summary"],
+                    "problems": problems,
+                    "warnings": warnings,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    else:
+        for problem in problems:
+            print(
+                f"[problem] {problem.get('target')}: {problem.get('detail')}\n"
+                f"  path: {problem.get('path') or '(unknown)'}\n"
+                f"  remedy: {problem.get('remedy')}"
+            )
+        if strict:
+            for warning in warnings:
+                print(
+                    f"[warning] {warning.get('target')}: {warning.get('detail')}\n"
+                    f"  remedy: {warning.get('remedy')}"
+                )
+        if failed:
+            print(
+                f"FAILED: {len(problems)} problem(s), {len(warnings)} warning(s)",
+                file=sys.stderr,
+            )
+        else:
+            print(
+                f"OK: {inventory['summary']['enabled']} enabled plugin(s), no problems"
+                + (f", {len(warnings)} warning(s) ignored" if warnings else "")
+            )
+    raise typer.Exit(1 if failed else 0)
+
+
+@plugins_app.command("install")
+def plugins_install_cmd(
+    source: str = typer.Argument(
+        ...,
+        help="Plugin directory containing plugin.json (or .claude-plugin/plugin.json)",
+    ),
+    force: bool = typer.Option(
+        False,
+        "--force",
+        help="Replace an already-installed plugin with the same directory name",
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Emit the result as JSON"),
+) -> None:
+    """Install a plugin directory into the user plugin directory.
+
+    The manifest is validated before anything is copied, and the copy is
+    staged and swapped into place so an interrupted install cannot leave a
+    half-written plugin. Enable/disable stays in settings.json
+    (``enabled_plugins``); project plugins still require
+    ``allow_project_plugins``.
+
+    Examples:
+        ih plugins install ./my-plugin
+        ih plugins install ./my-plugin --force
+    """
+    from iterate_harness.plugins.installer import install_plugin_from_path
+
+    try:
+        installed = install_plugin_from_path(source, overwrite=force)
+    except FileExistsError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        raise typer.Exit(1)
+    except (ValueError, OSError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        raise typer.Exit(1)
+    if as_json:
+        print(json.dumps({"status": "ok", "path": str(installed)}, ensure_ascii=False, indent=2))
+    else:
+        print(f"Installed plugin: {installed}")
+        print("Next: `ih plugins show <name>` to inspect contributions; restart a session to load it.")
+    raise typer.Exit(0)
+
+
+@plugins_app.command("remove")
+def plugins_remove_cmd(
+    name: str = typer.Argument(..., help="Installed plugin manifest name or directory name"),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Skip the confirmation prompt"),
+    as_json: bool = typer.Option(False, "--json", help="Emit the result as JSON"),
+) -> None:
+    """Remove a user-installed plugin directory.
+
+    Only directories directly under ``~/.iterate-harness/plugins`` that contain
+    a manifest can be removed, so a mistyped name cannot delete anything else.
+    Use ``--yes`` for scripts and CI.
+
+    Examples:
+        ih plugins remove demo --yes
+    """
+    from iterate_harness.plugins.installer import uninstall_plugin
+
+    if not yes:
+        if not sys.stdin.isatty():
+            print(
+                "Error: non-interactive removal requires --yes (no prompt is possible).",
+                file=sys.stderr,
+            )
+            raise typer.Exit(1)
+        try:
+            confirmed = typer.confirm(f"Remove installed plugin '{name}'?")
+        except typer.Abort:
+            raise typer.Exit(1)
+        if not confirmed:
+            print("Aborted.")
+            raise typer.Exit(1)
+    try:
+        removed = uninstall_plugin(name)
+    except (ValueError, OSError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        raise typer.Exit(1)
+    if not removed:
+        print(f"Error: plugin not installed: {name}", file=sys.stderr)
+        raise typer.Exit(1)
+    if as_json:
+        print(json.dumps({"status": "ok", "removed": name}, ensure_ascii=False, indent=2))
+    else:
+        print(f"Removed plugin: {name}")
+    raise typer.Exit(0)
 
 
 # ---------------------------------------------------------------------------

@@ -673,6 +673,59 @@ def _skills_check(project_root: Path) -> DoctorCheck:
     return _check("skills", "技能清单", OK, detail=detail)
 
 
+def _plugins_check(project_root: Path) -> DoctorCheck:
+    """Plugin-layer integrity: invalid manifests, blocked project plugins, shadows.
+
+    A plugin that fails to load used to leave no trace outside a debug log, and
+    project plugins are ignored entirely unless ``allow_project_plugins`` is
+    on. Doctor surfaces both, plus plugin skills that silently replace a
+    bundled skill, using the same inventory as ``ih plugins``.
+    """
+    try:
+        from iterate_harness.plugins.inventory import build_plugin_inventory
+
+        inventory = build_plugin_inventory(project_root=project_root)
+    except Exception as exc:  # noqa: BLE001 - doctor must never raise
+        return _check(
+            "plugins",
+            "插件清单",
+            WARN,
+            detail=f"插件清单加载失败：{type(exc).__name__}: {exc}",
+            remedy="运行 `ih plugins validate` 查看具体问题；修复后重跑 `ih doctor`",
+        )
+    summary = inventory.get("summary") or {}
+    problems = inventory.get("problems") or []
+    warnings = inventory.get("warnings") or []
+    detail = (
+        f"{summary.get('discovered', 0)} 个插件 · {summary.get('enabled', 0)} 启用 · "
+        f"{summary.get('disabled', 0)} 停用"
+    )
+    if summary.get("skills"):
+        detail += f" · {summary['skills']} 个插件技能"
+    if problems:
+        first = problems[0]
+        return _check(
+            "plugins",
+            "插件清单",
+            WARN,
+            detail=(
+                f"{len(problems)} 个插件无法加载 — "
+                f"{first.get('kind')}:{first.get('target')} {first.get('detail', '')}".strip()
+            ),
+            remedy=f"{first.get('remedy', '修复后重跑 `ih doctor`')} （完整列表：`ih plugins validate`）",
+        )
+    if warnings:
+        first = warnings[0]
+        return _check(
+            "plugins",
+            "插件清单",
+            WARN,
+            detail=f"{detail} — {len(warnings)} 条警告（{first.get('kind')}:{first.get('target')}）",
+            remedy=f"{first.get('remedy', '运行 `ih plugins` 查看')} （完整列表：`ih plugins`）",
+        )
+    return _check("plugins", "插件清单", OK, detail=detail)
+
+
 # ---------------------------------------------------------------------------
 # Orchestration
 # ---------------------------------------------------------------------------
@@ -698,6 +751,7 @@ def run_doctor(
         _permission_check(root),
         _defense_check(root),
         _skills_check(root),
+        _plugins_check(root),
         _sandbox_check(),
         _hook_check(root),
     ]

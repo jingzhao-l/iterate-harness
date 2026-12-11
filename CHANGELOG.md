@@ -2,6 +2,25 @@
 
 All notable changes to iterate-harness should be recorded in this file.
 
+## [2.34.0] - 2026-12-10
+
+**版本判断：minor。** 新增一个用户可感知能力（插件工作台：CLI `ih plugins [list|show|validate|install|remove]`、三条 WebUI 路由、**插件**页与 `g e` 快捷键、`ih doctor` 检查），并加固插件发现/安装/删除路径；既有命令、参数、API 形状与数据格式均不动（新命令与新路由均为新增），按加法语义判为 minor。
+
+- **插件第一次能看清、能验证、能安全装卸。** 一个插件可以同时带来技能、命令、agent、工具、钩子和 MCP 服务器，但此前它存在的唯一痕迹只是 `ih capabilities` 里的一个计数（`plugins: 0 (0 enabled)`）或运行日志里的一行。新增 `plugins/inventory.py`：用与运行时**相同的 manifest、发现根目录和加载器**建立只读模型，逐个显示来源（用户 / 项目 / 额外目录）、安装目录、版本、启用/停用的**原因**、贡献的每个技能/命令/agent/工具/钩子/MCP 服务器、覆盖内置或用户定义的插件技能，以及全部问题（manifest 无效、项目插件因 `allow_project_plugins=false` 被忽略、缺 `plugin.json` 的疑似插件目录、`SKILL.md` 不可读、钩子/MCP JSON 损坏、重名）与可复制 remedy。`ih plugins` / `ih plugins list|show|validate|install|remove`、`GET /api/v1/plugins`、`GET /api/v1/plugins/detail`、`DELETE /api/v1/plugins` 与 WebUI **插件**页（`g e`）共用同一模型，CLI 与页面不会各说各话；`validate --strict` 是 CI 门禁（0 健康，1 有问题，`--strict` 下警告也算失败），未知名称给近似建议。
+- **修复：只读发现会在从未装过插件的机器上创建插件目录。** `get_user_plugins_dir()` 与项目插件路径此前在 `ih capabilities`、`ih doctor`、WebUI 预检和每次运行时构造中都会 `mkdir`，仅仅「看一眼」就会在用户目录或未动过的项目里留下 `.iterate-harness/plugins`。新增 `resolve_user_plugins_dir()`（只解析不创建），发现路径（`discover_plugin_paths` / `discover_plugin_paths_for_settings` / 工作台）全部改为只读，只有显式 `ih plugins install` 才创建目录。
+- **修复：无效 `plugin.json` 静默消失。** 插件 manifest 解析失败时此前只在 debug 日志里留下痕迹，操作者看到的是「插件不见了」。新增共享的 `read_plugin_manifest()`，返回 `(manifest, problem, path)` 并与运行时同一套解析；加载器记 warning，工作台把它变成带 `load_error` 的可见行与 `invalid_manifest` 问题，`ih plugins validate` 据此退出 1。
+- **加固：安装/删除不再是裸复制/裸删除。** `install` 先校验 manifest，再复制到临时兄弟目录并 `os.replace` 原子替换（中断只会留下旧插件或新插件），拒绝安装到自身、覆盖符号链接或非目录，覆盖已有插件需显式 `--force`；`remove` 只接受用户插件目录下真正含 manifest 的直接子目录，支持按 manifest 名解析（目录名与插件名不同也能删），并对重名拒绝而不是任意删除。插件中单个不可读 `SKILL.md` 现在逐文件跳过，其余技能/命令/agent/MCP 照常加载。
+- **修复：项目插件被禁用时完全不可见。** 工作台现在会把 `allow_project_plugins=false` 下的项目插件也列出来，标注「项目（被设置禁用）」并给出「信任此工作区或改装到用户目录」的 remedy；`ih doctor` 的 `plugins` 检查与 `ih plugins validate --strict` 都能在 CI 里提前发现。
+- **文档同步。** 中英 README 增加 `ih plugins` 示例、工作台能力说明与 **插件**页（`g e`）段落；`DESIGN-iterate-harness.md` §17.3 增 P22、§17.4 增 `plugins/inventory.py` / `plugins/loader.py` / `plugins/installer.py` / `web/routes/plugins.py` 与三条路由契约、文档历史增 v2.34；版本号在 `__init__.py`、`npm/package.json`、`frontend/web/package.json` 与 lock 中同步为 2.34.0。
+
+**核验（本机，2026-12-10）：**
+
+- `pytest tests/ -q` → **3763 passed, 6 skipped**（基线 3706 + 57：清单/安装器/CLI/路由 57，另更新 doctor 计数断言）。
+- `ruff check src tests scripts` → All checks passed；`mypy src` → Success: no issues found in 303 source files（基线 301 + 2 个新模块）。
+- 前端 `vitest run` → **26 files / 282 tests passed**（基线 25 files / 266 tests；新增 plugins 辅助函数 16 条）；`tsc --noEmit` 通过；`vite build` 成功（102 modules，500.48 kB JS / 32.01 kB CSS）。
+- npm 包装器 `node --test test/bootstrap.test.js` → **68 passed**。
+- 真实 CLI 端到端（临时 config）：`ih plugins install <checkout>` → Installed；`list` / `show <name>` / `validate --json` 退出 0；再次安装退出 1 并提示 `--force`；`remove <manifest-name> --yes` 删除目录并退出 0；未知名称退出 1 并给建议。Web 路由 200/404/422/200/409 符合契约，删除写 `plugins.remove` 审计。
+
 ## [2.33.0] - 2026-12-08
 
 **版本判断：minor。** 新增一个用户可感知能力（MCP 服务工作台：CLI `ih mcp status|list|tools|call|read`、一个只读 WebUI 路由、**MCP 服务**页与 `g q` 快捷键），并修复两处个性化存储缺陷；既有命令、参数、API 形状与数据格式均不动（新命令与新路由均为新增），按加法语义判为 minor。

@@ -1309,3 +1309,70 @@ export interface McpView {
   tools: McpTool[];
   resources: McpResource[];
 }
+
+// ---- Plugins workbench (design §17.3 P22) ----
+
+export interface PluginContribution {
+  kind: string;
+  name: string;
+  description: string;
+  detail: string;
+  path: string;
+}
+
+export interface PluginProblem {
+  kind: string;
+  target: string;
+  detail: string;
+  remedy: string;
+  severity: "error" | "warning" | string;
+  path: string;
+}
+
+export interface PluginShadow {
+  key: string;
+  kind: string;
+  detail: string;
+}
+
+export interface PluginRow {
+  name: string;
+  directory: string;
+  version: string;
+  description: string;
+  path: string;
+  source: string;
+  source_label: string;
+  enabled: boolean;
+  enabled_reason: string;
+  installed: boolean;
+  manifest_path: string;
+  load_error: string;
+  contributions: Record<string, PluginContribution[]>;
+  counts: Record<string, number>;
+  problems: PluginProblem[];
+  shadowed_skills: PluginShadow[];
+}
+
+export interface PluginSearchPath {
+  path: string;
+  source: string;
+  source_label: string;
+  exists: boolean;
+  active: boolean;
+  note: string;
+}
+
+export interface PluginsView {
+  project_root: string;
+  generated_at: string;
+  query: string;
+  source: string;
+  allow_project_plugins: boolean;
+  search_paths: PluginSearchPath[];
+  summary: Record<string, number>;
+  plugins: PluginRow[];
+  problems: PluginProblem[];
+  warnings: PluginProblem[];
+  notes: string[];
+}

@@ -37,9 +37,27 @@ from iterate_harness.tools.base import BaseTool
 logger = logging.getLogger(__name__)
 
 
+def resolve_user_plugins_dir() -> Path:
+    """Return the user plugin directory without creating it.
+
+    Every ordinary load (``ih capabilities``, ``ih doctor``, the WebUI, a
+    normal runtime construction) used to call :func:`get_user_plugins_dir`,
+    which ran ``mkdir``. Merely inspecting the plugin surface therefore left
+    ``~/.iterate-harness/plugins`` on a machine that had never installed one.
+    Discovery is read-only now; only an explicit install (see
+    :mod:`iterate_harness.plugins.installer`) creates the directory.
+    """
+    return get_config_dir() / "plugins"
+
+
 def get_user_plugins_dir() -> Path:
-    """Return the user plugin directory."""
-    path = get_config_dir() / "plugins"
+    """Return the user plugin directory, creating it when missing.
+
+    Kept for callers that genuinely need a writable location (the installer
+    and its tests). Read-only discovery must use
+    :func:`resolve_user_plugins_dir` instead.
+    """
+    path = resolve_user_plugins_dir()
     path.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -55,6 +73,44 @@ def get_project_plugins_dir(cwd: str | Path) -> Path:
     return Path(cwd).resolve() / ".iterate-harness" / "plugins"
 
 
+def read_plugin_manifest(plugin_dir: Path) -> tuple[PluginManifest | None, str, Path | None]:
+    """Read and validate one plugin manifest.
+
+    Returns ``(manifest, problem, manifest_path)``. ``problem`` is an empty
+    string on success and a one-line, human-readable reason otherwise (a
+    missing manifest, unreadable file, invalid JSON or a schema violation).
+    The workbench uses the exact same parser as the runtime, so a plugin the
+    inventory calls healthy is the plugin the engine will load.
+    """
+    manifest_path = _find_manifest(plugin_dir)
+    if manifest_path is None:
+        return None, "plugin.json not found (looked in plugin.json and .claude-plugin/plugin.json)", None
+    try:
+        raw = manifest_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        return None, f"manifest is unreadable: {exc}", manifest_path
+    try:
+        manifest = PluginManifest.model_validate_json(raw)
+    except ValidationError as exc:
+        return None, _manifest_error_text(exc), manifest_path
+    except ValueError as exc:  # invalid JSON / not an object
+        return None, _manifest_error_text(exc), manifest_path
+    return manifest, "", manifest_path
+
+
+def _manifest_error_text(exc: Exception) -> str:
+    """Compress a validation/JSON error into one actionable line."""
+    text = " ".join(line.strip() for line in str(exc).splitlines() if line.strip())
+    # Pydantic appends its docs URL and a machine-readable ``[type=...]``
+    # trailer to every message; neither helps an operator reading a terminal.
+    text = re.sub(r"\s*For further information visit \S+", "", text)
+    text = re.sub(r"\[type=[^\]]*\]", "", text)
+    text = re.sub(r"\s{2,}", " ", text).strip()
+    if not text:
+        return "manifest is invalid"
+    return text[:400]
+
+
 def _find_manifest(plugin_dir: Path) -> Path | None:
     """Find plugin.json in standard or .claude-plugin/ locations."""
     for candidate in [
@@ -68,10 +124,14 @@ def _find_manifest(plugin_dir: Path) -> Path | None:
 
 def discover_plugin_paths(cwd: str | Path, extra_roots: Iterable[str | Path] | None = None) -> list[Path]:
     """Find plugin directories from user and project locations."""
-    roots = [get_user_plugins_dir(), get_project_plugins_dir(cwd)]
+    roots = [resolve_user_plugins_dir(), get_project_plugins_dir(cwd)]
     if extra_roots:
         for root in extra_roots:
             roots.append(Path(root).expanduser().resolve())
+    return _discover_under(roots)
+
+
+def _discover_under(roots: Iterable[Path]) -> list[Path]:
     paths: list[Path] = []
     seen: set[Path] = set()
     for root in roots:
@@ -90,22 +150,13 @@ def discover_plugin_paths_for_settings(
     extra_roots: Iterable[str | Path] | None = None,
 ) -> list[Path]:
     """Find plugin directories that are permitted by the active settings."""
-    roots = [get_user_plugins_dir()]
+    roots = [resolve_user_plugins_dir()]
     if getattr(settings, "allow_project_plugins", False):
         roots.append(get_project_plugins_dir(cwd))
     if extra_roots:
         for root in extra_roots:
             roots.append(Path(root).expanduser().resolve())
-    paths: list[Path] = []
-    seen: set[Path] = set()
-    for root in roots:
-        if not root.is_dir():
-            continue
-        for path in sorted(root.iterdir()):
-            if path.is_dir() and _find_manifest(path) is not None and path not in seen:
-                seen.add(path)
-                paths.append(path)
-    return paths
+    return _discover_under(roots)
 
 
 def load_plugins(settings: Settings, cwd: str | Path, extra_roots: Iterable[str | Path] | None = None) -> list[LoadedPlugin]:
@@ -129,13 +180,14 @@ def load_plugins(settings: Settings, cwd: str | Path, extra_roots: Iterable[str 
 
 def load_plugin(path: Path, enabled_plugins: dict[str, bool]) -> LoadedPlugin | None:
     """Load one plugin directory."""
-    manifest_path = _find_manifest(path)
-    if manifest_path is None:
-        return None
-    try:
-        manifest = PluginManifest.model_validate_json(manifest_path.read_text(encoding="utf-8"))
-    except Exception as exc:
-        logger.debug("Failed to load plugin manifest from %s: %s", manifest_path, exc)
+    manifest, problem, manifest_path = read_plugin_manifest(path)
+    if manifest is None:
+        # Silent discovery failures are one of the questions the workbench
+        # exists to answer; keep a warning in the log as well so a broken
+        # plugin is not completely invisible outside the console.
+        logger.warning(
+            "Skipping plugin at %s: %s", manifest_path or path, problem
+        )
         return None
     enabled = enabled_plugins.get(manifest.name, manifest.enabled_by_default)
 

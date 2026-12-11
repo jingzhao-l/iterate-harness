@@ -1349,6 +1349,88 @@ class McpView(BaseModel):
     resources: list[McpResourceRow] = Field(default_factory=list)
 
 
+class PluginContributionRow(BaseModel):
+    """One artifact a plugin contributes (skill / command / agent / tool / hook / MCP)."""
+
+    kind: str = ""
+    name: str = ""
+    description: str = ""
+    detail: str = ""
+    path: str = ""
+
+
+class PluginShadow(BaseModel):
+    """A plugin skill that takes over a bundled, user or earlier plugin command."""
+
+    key: str
+    kind: str = ""
+    detail: str = ""
+
+
+class PluginProblem(BaseModel):
+    """A reason a plugin is invisible, inactive or partly broken."""
+
+    kind: str
+    target: str = ""
+    detail: str = ""
+    remedy: str = ""
+    severity: str = "error"
+    path: str = ""
+
+
+class PluginSearchPath(BaseModel):
+    """One plugin root the runtime (or the workbench) scans."""
+
+    path: str
+    source: str = ""
+    source_label: str = ""
+    exists: bool = False
+    active: bool = True
+    note: str = ""
+
+
+class PluginRow(BaseModel):
+    """One discovered plugin with its contributions and problems."""
+
+    name: str
+    directory: str = ""
+    version: str = ""
+    description: str = ""
+    path: str = ""
+    source: str = "user"
+    source_label: str = ""
+    enabled: bool = True
+    enabled_reason: str = ""
+    installed: bool = False
+    manifest_path: str = ""
+    load_error: str = ""
+    contributions: dict[str, list[PluginContributionRow]] = Field(default_factory=dict)
+    counts: dict[str, int] = Field(default_factory=dict)
+    problems: list[PluginProblem] = Field(default_factory=list)
+    shadowed_skills: list[PluginShadow] = Field(default_factory=list)
+
+
+class PluginsView(BaseModel):
+    """Read-only plugin inventory (design §17.3 P22).
+
+    Shared by ``ih plugins`` and ``GET /api/v1/plugins`` so the terminal and the
+    console cannot disagree about which plugin is loaded, why it is disabled,
+    or what it contributes.
+    """
+
+    project_root: str
+    generated_at: str
+    query: str = ""
+    source: str = ""
+    allow_project_plugins: bool = False
+    search_paths: list[PluginSearchPath] = Field(default_factory=list)
+    summary: dict[str, Any] = Field(default_factory=dict)
+    plugins: list[PluginRow] = Field(default_factory=list)
+    problems: list[PluginProblem] = Field(default_factory=list)
+    warnings: list[PluginProblem] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+
+
 __all__ = [
     "AgentRow",
     "AgentsView",
@@ -1399,6 +1481,12 @@ __all__ = [
     "PersonalizationProblem",
     "PersonalizationTypeCount",
     "PersonalizationView",
+    "PluginContributionRow",
+    "PluginProblem",
+    "PluginRow",
+    "PluginSearchPath",
+    "PluginsView",
+    "PluginShadow",
     "PreflightCheck",
     "PreflightResponse",
     "PreflightStatus",

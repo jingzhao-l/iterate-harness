@@ -30,6 +30,8 @@ import type {
   PermissionCheckView,
   PermissionsView,
   PersonalizationView,
+  PluginsView,
+  PluginRow,
   PreflightQuery,
   PreflightResponse,
   ReportGenerateKind,
@@ -691,6 +693,29 @@ export const api = {
         name,
         include_shadowed: includeShadowed ? "true" : "false",
       })}`,
+    ),
+
+  // Plugin workbench: every discovered plugin with its enabled/disabled
+  // reason, contributions and problems, including project plugins the runtime
+  // is ignoring. Read-only.
+  plugins: (
+    projectRoot?: string,
+    opts: { query?: string; source?: string } = {},
+  ): Promise<PluginsView> =>
+    request<PluginsView>(
+      `/plugins${buildQuery(projectRoot, { query: opts.query, source: opts.source })}`,
+    ),
+
+  // One plugin by manifest name or directory name (404 carries suggestions).
+  pluginDetail: (name: string, projectRoot?: string): Promise<PluginRow> =>
+    request<PluginRow>(`/plugins/detail${buildQuery(projectRoot, { name })}`),
+
+  // Remove a user-installed plugin directory. Mutating and audited; the route
+  // refuses project plugins and anything without a manifest.
+  removePlugin: (name: string, projectRoot?: string): Promise<OperationResult> =>
+    request<OperationResult>(
+      `/plugins${buildQuery(projectRoot, { name, confirm: "true" })}`,
+      { method: "DELETE" },
     ),
 
   // Scheduled reviews: the machine-level cron registry, scheduler liveness and
