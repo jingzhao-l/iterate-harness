@@ -2,6 +2,28 @@
 
 All notable changes to iterate-harness should be recorded in this file.
 
+## [2.35.0] - 2026-12-12
+
+**版本判断：minor。** 新增一个用户可感知能力（外观与输入工作台：CLI `ih appearance [list|show|set|bind|unbind|validate|export]`、六个 WebUI 路由、**外观与输入**页与 `g i` 快捷键、`ih doctor` 检查），并修复五处「设置存在却不生效 / 坏配置静默消失」缺陷；既有命令、参数、API 形状与数据格式均不动（新命令与新路由均为新增），按加法语义判为 minor。
+
+- **主题、输出样式、按键与语音第一次能一起看清、改对。** 这四项都从设置读取，但此前唯一界面是斜杠命令：损坏的自定义主题会静默消失，与内置同名的自定义输出样式被无声忽略，`keybindings.json` 解析后从未真正应用，自定义配色到不了默认 React 终端，语音模式还能在缺少 STT 的构建里被打开而原因只藏在 REPL 里。新增 `appearance/inventory.py`：用与运行时相同的目录、schema 与解析器建立只读模型——每个主题（内置/自定义、真实配色、边框、紧凑布局）、每个输出样式（来源、字符数）、解析后的按键映射（动作、按键、在 React / Textual 哪个终端生效、是否自定义）、语音（是否启用、是否可用、提供方、录音器、原因），以及当前主题/样式是否仍存在。`ih appearance` / `list|show|set|bind|unbind|validate|export`、`GET /api/v1/appearance` 与 `POST /api/v1/appearance/{theme,output-style,voice}`、`PUT|DELETE /api/v1/appearance/keybinding`、WebUI **外观与输入**页（`g i`）共用这一份模型；`set`/`bind` 先校验再原子写入，Web 侧需 `confirm=true` 并写 `appearance.*` 审计，`validate --json` 可作 CI 门禁。
+- **修复：读取主题/样式会创建目录，坏文件只会静默消失。** `load_custom_themes` / 输出样式加载器与 `keybindings` 读取路径此前在「看一眼」时就 `mkdir`，并在解析失败时只留一条 debug 日志。新增 `resolve_config_dir` / `resolve_config_file_path` 与 `custom_themes_dir` / `output_styles_dir` / `keybindings_path`（只解析不创建），扫描函数改为返回**有效项 + 问题行**（主题 JSON/字段/缺名称/文件名不一致/重名、样式不可读/为空/覆盖内置、按键文件非普通文件/JSON 损坏/按键非法/动作未知/保留键）；工作台、doctor 与页面把问题变成带可复制 remedy 的可见行，只有显式 `set`/`bind` 才创建目录。
+- **修复：`keybindings.json` 从未生效。** 新增共享动作目录 `keybindings/default_bindings.py`、校验与 Textual keymap 转换 `keybindings/validation.py`、原子写入口 `keybindings/store.py`。Textual 端现在真正调用 `set_keymap`：默认 `ctrl+l` 清屏、`ctrl+k` Vim、`ctrl+v` 语音、`ctrl+t` 任务，并为被解绑的默认动作写入不可达键以免旧绑定继续触发；React 端新增纯函数匹配器 `frontend/terminal/src/keybindings.ts`，在每个状态快照上解析 `keybindings`，同样执行这四个动作与自定义 `quit`，且显式保留 `ctrl+c` 的中断/退出优先级。
+- **修复：自定义主题到不了 React 终端。** `theme_payload()` 现在把自定义主题的完整调色板与图标随状态/启动配置下发（内置主题仍由前端本地解析），React `ThemeContext` 接受 `theme_config` 并在状态变化时应用；无效载荷安全回退，不会把界面变空。
+- **修复：主题 schema 缺少成功/警告/信息三色。** `ColorsConfig` 增加 `success` / `warning` / `info`，五个内置主题补齐，React 与 Python 的状态色不再只对错误色一致；自定义主题也不会再被截断为半个调色板。
+- **修复：语音不可用原因不可见、任务面板快捷键与自定义绑定冲突。** 工作台与 doctor 直接展示语音提供方、录音器与不可用原因（「开启但不可用」不再伪装成可用）；React 任务面板的紧凑/展开状态上移到 App，由解析后的 `tasks` 绑定统一触发，提示文案跟随实际按键而不是写死 `ctrl+t`。
+- **修复：MCP 冷启动的默认探测预算过紧。** `ih mcp status|tools|call|read` 的默认 `--timeout-ms` 为 15s，而 Python MCP 服务冷启动（首次导入 `mcp`/`mcp-types`）在部分机器上需要 16–20s，结果是服务本身正常却被判为 `probe timed out after 15s`。默认预算提高到 30s（仍可用 `--timeout-ms` 覆盖并封顶 300000），让冷启动不再被误判；`status`/`tools`/`call`/`read` 的四个帮助文本与 `DEFAULT_PROBE_TIMEOUT_SECONDS` 同步更新。
+- **文档同步。** 中英 README 增加 `ih appearance` 示例、能力说明、**外观与输入**页（`g i`）段落与目录树条目；`DESIGN-iterate-harness.md` §17.3 增 P23、§17.4 增五个模块与六条路由契约、文档历史增 v2.35；版本号在 `__init__.py`、`npm/package.json`、`frontend/web/package.json` 与 lock 中同步为 2.35.0；`frontend/terminal` 新增 `npm test`（`tsx --test`）并在 CI 类型检查任务中执行。
+
+**核验（本机，2026-12-12）：**
+
+- `pytest tests/ -q` → **3799 passed, 6 skipped**（基线 3763 + 36：外观清单/CLI/Web 路由与既有主题、样式、按键、doctor 断言更新）。
+- `ruff check src tests scripts` → All checks passed；`mypy src` → Success: no issues found in 309 source files（基线 303 + 6 个新模块）。
+- 前端 `vitest run` → **27 files / 292 tests passed**（基线 26 files / 282 tests；新增 appearance 辅助函数 10 条）；`tsc --noEmit` 通过；`vite build` 成功（104 modules，511.47 kB JS / 33.06 kB CSS）。
+- React 终端 `npx tsc --noEmit` 通过；`npm test`（`tsx --test src/keybindings.test.ts`）→ **6 passed**（修饰键别名、精确修饰符、meta/alt 等价、纯字符不劫持、命名键、动作解析）。
+- npm 包装器 `node --test test/bootstrap.test.js` → **68 passed**。
+- 真实 CLI 端到端（临时 config）：`ih appearance list --json` / `set theme dark` / `set voice on` / `bind ctrl+shift+p quit` / `validate` / `export --format markdown` 全部符合契约；未知主题与未知动作退出 1 且不写文件。真实 HTTP：`GET /api/v1/appearance` 200；无 `confirm` 的写入 422；切换主题 200 且 `settings.json` 更新、审计新增 `appearance.set-theme`；未知主题 422；绑定/解绑 200/404 符合契约。
+
 ## [2.34.0] - 2026-12-10
 
 **版本判断：minor。** 新增一个用户可感知能力（插件工作台：CLI `ih plugins [list|show|validate|install|remove]`、三条 WebUI 路由、**插件**页与 `g e` 快捷键、`ih doctor` 检查），并加固插件发现/安装/删除路径；既有命令、参数、API 形状与数据格式均不动（新命令与新路由均为新增），按加法语义判为 minor。

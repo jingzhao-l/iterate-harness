@@ -538,3 +538,6 @@ jobs:
 
       - name: TypeScript check
         run: npx tsc --noEmit
+
+      - name: Keybinding matcher tests
+        run: npm test

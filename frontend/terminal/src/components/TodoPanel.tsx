@@ -1,5 +1,5 @@
-import React, {useState} from 'react';
-import {Box, Text, useInput} from 'ink';
+import React from 'react';
+import {Box, Text} from 'ink';
 
 export type TodoItem = {
 	text: string;
@@ -20,23 +20,15 @@ function parseTodoItems(markdown: string): TodoItem[] {
 
 function TodoPanelInner({
 	markdown,
-	compact: initialCompact = false,
-	active = true,
+	compact = false,
+	toggleHint = '',
 }: {
 	markdown: string;
 	compact?: boolean;
-	active?: boolean;
+	toggleHint?: string;
 }): React.JSX.Element | null {
-	const [compact, setCompact] = useState(initialCompact);
 	const items = parseTodoItems(markdown);
-
-	// Only respond to ctrl+t while this panel owns the keys (no modal/picker
-	// overlay), so shortcuts never fire while another surface is focused.
-	useInput((chunk, key) => {
-		if (key.ctrl && chunk === 't') {
-			setCompact((c) => !c);
-		}
-	}, {isActive: active});
+	const hint = toggleHint ? ` [${toggleHint} ${compact ? 'expand' : 'compact'}]` : '';
 
 	if (items.length === 0) {
 		return null;
@@ -54,7 +46,7 @@ function TodoPanelInner({
 				<Text dimColor>
 					Todos: {done}/{total} done
 				</Text>
-				<Text dimColor> [ctrl+t expand]</Text>
+				<Text dimColor>{hint}</Text>
 			</Box>
 		);
 	}
@@ -71,7 +63,7 @@ function TodoPanelInner({
 				<Text dimColor>
 					({done}/{total})
 				</Text>
-				<Text dimColor> [ctrl+t compact]</Text>
+				<Text dimColor>{hint}</Text>
 			</Box>
 			{items.map((item, i) => (
 				<Box key={i}>

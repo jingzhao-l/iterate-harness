@@ -726,6 +726,52 @@ def _plugins_check(project_root: Path) -> DoctorCheck:
     return _check("plugins", "插件清单", OK, detail=detail)
 
 
+def _appearance_check() -> DoctorCheck:
+    """Theme/style/keybinding/voice integrity (the ``appearance`` workbench).
+
+    A malformed custom theme or an unknown keybinding action used to be
+    silently ignored: the picker simply lost the theme and the keystroke did
+    nothing. Doctor reports the same problems ``ih appearance validate`` lists.
+    """
+    try:
+        from iterate_harness.appearance.inventory import build_appearance_inventory
+
+        inventory = build_appearance_inventory()
+    except Exception as exc:  # noqa: BLE001 - doctor must never raise
+        return _check(
+            "appearance",
+            "外观与输入",
+            WARN,
+            detail=f"外观清单加载失败：{type(exc).__name__}: {exc}",
+            remedy="运行 `ih appearance list` 查看具体问题；修复后重跑 `ih doctor`",
+        )
+    summary = inventory.get("summary") or {}
+    problems = inventory.get("problems") or []
+    detail = (
+        f"{int(summary.get('themes') or 0)} 个主题"
+        f"（自定义 {int(summary.get('custom_themes') or 0)}） · "
+        f"{int(summary.get('styles') or 0)} 个输出样式 · "
+        f"{int(summary.get('bindings') or 0)} 个按键"
+    )
+    if summary.get("voice_enabled"):
+        detail += " · 语音开" + ("（不可用）" if not summary.get("voice_available") else "")
+    if problems:
+        first = problems[0]
+        return _check(
+            "appearance",
+            "外观与输入",
+            WARN,
+            detail=(
+                f"{len(problems)} 个问题 — "
+                f"{first.get('section')}/{first.get('kind')}: "
+                f"{first.get('detail', '')}".strip()
+            ),
+            remedy=f"{first.get('remedy', '运行 `ih appearance list` 查看')} "
+            "（完整列表：`ih appearance validate`）",
+        )
+    return _check("appearance", "外观与输入", OK, detail=detail)
+
+
 # ---------------------------------------------------------------------------
 # Orchestration
 # ---------------------------------------------------------------------------
@@ -754,6 +800,7 @@ def run_doctor(
         _plugins_check(root),
         _sandbox_check(),
         _hook_check(root),
+        _appearance_check(),
     ]
     # Failures and warnings first so a broken environment is visible at the
     # top of a long terminal report instead of after a wall of green lines.

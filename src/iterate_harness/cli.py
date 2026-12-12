@@ -740,6 +740,13 @@ personalization_app = typer.Typer(
         "past sessions (list/show/remove/clear/export)"
     ),
 )
+appearance_app = typer.Typer(
+    name="appearance",
+    help=(
+        "Inspect and change themes, output styles, keybindings and voice mode "
+        "(list/set/bind/unbind/validate/export)"
+    ),
+)
 mcp_app = typer.Typer(
     name="mcp",
     help=(
@@ -769,6 +776,7 @@ app.add_typer(hooks_app)
 app.add_typer(permissions_app)
 app.add_typer(defense_app)
 app.add_typer(personalization_app)
+app.add_typer(appearance_app)
 app.add_typer(mcp_app)
 app.add_typer(plugins_app)
 
@@ -3671,6 +3679,174 @@ def personalization_export(
     print(text, end="" if text.endswith("\n") else "\n")
 
 
+# ---- appearance (themes / output styles / keybindings / voice) ----
+
+
+def _appearance_inventory() -> dict[str, Any]:
+    from iterate_harness.appearance.inventory import build_appearance_inventory
+
+    return build_appearance_inventory()
+
+
+@appearance_app.command("list")
+def appearance_list(
+    as_json: bool = typer.Option(False, "--json", help="Emit the inventory as JSON"),
+) -> None:
+    """Show themes, output styles, keybindings, voice status and problems."""
+    from iterate_harness.appearance.inventory import render_appearance_summary
+
+    inventory = _appearance_inventory()
+    if as_json:
+        print(json.dumps(inventory, ensure_ascii=False, indent=2))
+        return
+    print(render_appearance_summary(inventory))
+
+
+@appearance_app.command("show")
+def appearance_show(
+    as_json: bool = typer.Option(False, "--json", help="Emit the inventory as JSON"),
+) -> None:
+    """Alias for `ih appearance list`."""
+    appearance_list(as_json=as_json)
+
+
+@appearance_app.command("set")
+def appearance_set(
+    section: str = typer.Argument(
+        ..., help="theme | output-style | voice (aliases: style, output_style)"
+    ),
+    value: str = typer.Argument(..., help="Name, or on/off for voice"),
+) -> None:
+    """Persist a theme, output style or voice toggle."""
+    from iterate_harness.appearance.store import (
+        AppearanceStoreError,
+        set_output_style,
+        set_theme,
+        set_voice_enabled,
+    )
+
+    normalized = section.strip().lower().replace("_", "-")
+    try:
+        if normalized == "theme":
+            chosen = set_theme(value)
+            print(f"已切换主题：{chosen}（新会话或 /theme 生效）")
+        elif normalized in {"output-style", "style"}:
+            chosen = set_output_style(value)
+            print(f"已切换输出样式：{chosen}（下一轮提示词生效）")
+        elif normalized == "voice":
+            raw = value.strip().lower()
+            if raw in {"on", "true", "1", "enable", "enabled", "yes"}:
+                enabled = True
+            elif raw in {"off", "false", "0", "disable", "disabled", "no"}:
+                enabled = False
+            else:
+                raise typer.BadParameter("voice 的值必须是 on 或 off")
+            state = set_voice_enabled(enabled)
+            print(f"语音模式：{'开启' if state else '关闭'}")
+        else:
+            raise typer.BadParameter(
+                f"未知分类 {section!r}；可设置 theme、output-style、voice"
+            )
+    except AppearanceStoreError as exc:
+        print(f"无法更新外观设置：{exc}", file=sys.stderr)
+        raise typer.Exit(1) from exc
+
+
+@appearance_app.command("bind")
+def appearance_bind(
+    key: str = typer.Argument(..., help="Keystroke, e.g. ctrl+shift+p"),
+    action: str = typer.Argument(..., help="Action id, see `ih appearance list`"),
+) -> None:
+    """Bind one keystroke to an action in keybindings.json."""
+    from iterate_harness.keybindings.store import (
+        KeybindingsStoreError,
+        set_binding,
+    )
+
+    try:
+        canonical, chosen = set_binding(key, action)
+    except KeybindingsStoreError as exc:
+        print(f"无法绑定按键：{exc}", file=sys.stderr)
+        raise typer.Exit(1) from exc
+    print(f"已绑定 {canonical} → {chosen}（重启会话或重开 TUI 生效）")
+
+
+@appearance_app.command("unbind")
+def appearance_unbind(
+    key: str = typer.Argument(..., help="Keystroke to remove from keybindings.json"),
+) -> None:
+    """Remove a user keybinding override."""
+    from iterate_harness.keybindings.store import (
+        KeybindingsStoreError,
+        remove_binding,
+    )
+
+    try:
+        removed = remove_binding(key)
+    except (KeybindingsStoreError, ValueError) as exc:
+        print(f"无法移除按键绑定：{exc}", file=sys.stderr)
+        raise typer.Exit(1) from exc
+    if not removed:
+        print(f"没有找到该自定义绑定：{key}", file=sys.stderr)
+        raise typer.Exit(1)
+    print(f"已移除按键绑定：{key}（恢复默认或未绑定）")
+
+
+@appearance_app.command("validate")
+def appearance_validate(
+    as_json: bool = typer.Option(False, "--json", help="Emit problems as JSON"),
+) -> None:
+    """Validate themes, output styles and keybindings without changing them."""
+    inventory = _appearance_inventory()
+    problems = inventory.get("problems") or []
+    if as_json:
+        print(json.dumps(problems, ensure_ascii=False, indent=2))
+    elif not problems:
+        print("外观与输入配置有效：没有发现问题。")
+    else:
+        for problem in problems:
+            print(
+                f"[{problem.get('section')}/{problem.get('kind')}] "
+                f"{problem.get('detail')}",
+                file=sys.stderr,
+            )
+            if problem.get("remedy"):
+                print(f"  修复: {problem['remedy']}", file=sys.stderr)
+    if problems:
+        raise typer.Exit(1)
+
+
+@appearance_app.command("export")
+def appearance_export(
+    format: str = typer.Option(
+        "json", "--format", help="Export format: json|markdown (alias: md)"
+    ),
+    output: str = typer.Option(
+        "", "--output", "-o", help="Write to a file instead of stdout"
+    ),
+) -> None:
+    """Export the inventory as JSON or Markdown."""
+    from iterate_harness.appearance.inventory import appearance_to_markdown
+
+    normalized = format.strip().lower()
+    inventory = _appearance_inventory()
+    if normalized == "json":
+        text = json.dumps(inventory, ensure_ascii=False, indent=2) + "\n"
+    elif normalized in {"markdown", "md"}:
+        text = appearance_to_markdown(inventory)
+    else:
+        raise typer.BadParameter("format must be json|markdown (alias: md)")
+
+    if output:
+        from iterate_harness.utils.fs import atomic_write_text
+
+        target = Path(output).expanduser()
+        atomic_write_text(target, text)
+        print(f"已写入 {target}")
+        return
+    print(text, end="" if text.endswith("\n") else "\n")
+
+
 # ---- mcp (server workbench) subcommands ----
 
 
@@ -3740,9 +3916,9 @@ def mcp_status(
         help="Do not start any server; show the static configuration only",
     ),
     timeout_ms: int = typer.Option(
-        15000,
+        30000,
         "--timeout-ms",
-        help="Per-server probe budget in milliseconds (default 15000, capped at 300000)",
+        help="Per-server probe budget in milliseconds (default 30000, capped at 300000)",
     ),
     as_json: bool = typer.Option(
         False,
@@ -3817,7 +3993,7 @@ def mcp_list(
 
     try:
         inventory = _mcp_inventory(
-            project_root, probe=False, servers=server, timeout_ms=15000
+            project_root, probe=False, servers=server, timeout_ms=30000
         )
     except UnknownMcpServerError as exc:
         print(str(exc), file=sys.stderr)
@@ -3844,9 +4020,9 @@ def mcp_tools_cmd(
         [], "--server", "-s", help="Only probe this server (repeatable)"
     ),
     timeout_ms: int = typer.Option(
-        15000,
+        30000,
         "--timeout-ms",
-        help="Per-server probe budget in milliseconds (default 15000, capped at 300000)",
+        help="Per-server probe budget in milliseconds (default 30000, capped at 300000)",
     ),
     as_json: bool = typer.Option(
         False, "--json", help="Emit the inventory as JSON (for scripts / CI)"
@@ -3895,9 +4071,9 @@ def mcp_call_cmd(
         help="Project whose settings/plugins define the MCP servers (default: current directory)",
     ),
     timeout_ms: int = typer.Option(
-        15000,
+        30000,
         "--timeout-ms",
-        help="Connection/call budget in milliseconds (default 15000, capped at 300000)",
+        help="Connection/call budget in milliseconds (default 30000, capped at 300000)",
     ),
     as_json: bool = typer.Option(
         False, "--json", help="Emit {server, tool, result} as JSON"
@@ -3967,9 +4143,9 @@ def mcp_read_cmd(
         help="Project whose settings/plugins define the MCP servers (default: current directory)",
     ),
     timeout_ms: int = typer.Option(
-        15000,
+        30000,
         "--timeout-ms",
-        help="Connection/read budget in milliseconds (default 15000, capped at 300000)",
+        help="Connection/read budget in milliseconds (default 30000, capped at 300000)",
     ),
     as_json: bool = typer.Option(
         False, "--json", help="Emit {server, uri, content} as JSON"

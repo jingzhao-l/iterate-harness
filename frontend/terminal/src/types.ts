@@ -1,7 +1,24 @@
+export type ThemePayload = {
+	name: string;
+	colors?: Record<string, string>;
+	icons?: {
+		spinner?: string[] | string;
+		tool?: string;
+		assistant?: string;
+		user?: string;
+		system?: string;
+		success?: string;
+		error?: string;
+	};
+	layout?: Record<string, unknown>;
+	borders?: Record<string, unknown>;
+};
+
 export type FrontendConfig = {
 	backend_command: string[];
 	initial_prompt?: string | null;
 	theme?: string;
+	theme_config?: ThemePayload | null;
 	version?: string;
 };
 

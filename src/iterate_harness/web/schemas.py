@@ -1276,6 +1276,64 @@ class PersonalizationView(BaseModel):
     summary: dict[str, Any] = Field(default_factory=dict)
 
 
+class AppearanceProblem(BaseModel):
+    """A theme/style/keybinding/voice problem with a copyable remedy."""
+
+    section: str
+    kind: str
+    target: str = ""
+    detail: str
+    remedy: str = ""
+
+
+class AppearanceThemeRow(BaseModel):
+    """One available theme (builtin or custom)."""
+
+    name: str
+    source: str
+    active: bool = False
+    colors: dict[str, str] = Field(default_factory=dict)
+    border_style: str = ""
+    compact: bool = False
+
+
+class AppearanceStyleRow(BaseModel):
+    """One available output style."""
+
+    name: str
+    source: str
+    chars: int = 0
+    active: bool = False
+
+
+class AppearanceBindingRow(BaseModel):
+    """One bindable action and the keys currently mapped to it."""
+
+    id: str
+    label: str
+    description: str = ""
+    keys: list[str] = Field(default_factory=list)
+    custom: bool = False
+    supported_in: list[str] = Field(default_factory=list)
+
+
+class AppearanceView(BaseModel):
+    """Read-only appearance & input inventory (appearance workbench)."""
+
+    project_root: str
+    generated_at: str
+    config_dir: str
+    settings_path: str
+    exists: bool
+    active: dict[str, Any] = Field(default_factory=dict)
+    themes: dict[str, Any] = Field(default_factory=dict)
+    output_styles: dict[str, Any] = Field(default_factory=dict)
+    keybindings: dict[str, Any] = Field(default_factory=dict)
+    voice: dict[str, Any] = Field(default_factory=dict)
+    problems: list[AppearanceProblem] = Field(default_factory=list)
+    summary: dict[str, Any] = Field(default_factory=dict)
+
+
 class McpToolRow(BaseModel):
     """One tool exposed by a probed MCP server (design §17.3 P21)."""
 
@@ -1476,6 +1534,11 @@ __all__ = [
     "McpServerRow",
     "McpToolRow",
     "McpView",
+    "AppearanceBindingRow",
+    "AppearanceProblem",
+    "AppearanceStyleRow",
+    "AppearanceThemeRow",
+    "AppearanceView",
     "OperationResult",
     "PersonalizationFact",
     "PersonalizationProblem",

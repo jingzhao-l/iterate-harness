@@ -17,6 +17,12 @@ class ColorsConfig(BaseModel):
     muted: str = "#5c6370"
     background: str = "#282c34"
     foreground: str = "#abb2bf"
+    # Semantic status colors. The React terminal has always had these four
+    # slots, so a theme that stopped at ``error`` could not tint success,
+    # warning or info output consistently across the Python and React UIs.
+    success: str = "#98c379"
+    warning: str = "#e5c07b"
+    info: str = "#56b6c2"
 
 
 class BorderConfig(BaseModel):

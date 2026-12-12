@@ -12,8 +12,13 @@ _DEFAULT_BASE_DIR = ".iterate-harness"
 _CONFIG_FILE_NAME = "settings.json"
 
 
-def get_config_dir() -> Path:
-    """Return the configuration directory, creating it if needed.
+def resolve_config_dir() -> Path:
+    """Return the configuration directory **without creating it**.
+
+    Read-only inspectors (doctor, the appearance workbench, the WebUI) must be
+    able to answer "where would this live?" without touching the filesystem:
+    creating ``~/.iterate-harness`` as a side effect of a read made an empty
+    config directory appear after merely opening a diagnostics page.
 
     Resolution order:
     1. ITERATE_CONFIG_DIR environment variable
@@ -21,10 +26,23 @@ def get_config_dir() -> Path:
     """
     env_dir = os.environ.get("ITERATE_CONFIG_DIR")
     if env_dir:
-        config_dir = Path(env_dir)
-    else:
-        config_dir = Path.home() / _DEFAULT_BASE_DIR
+        return Path(env_dir)
+    return Path.home() / _DEFAULT_BASE_DIR
 
+
+def resolve_config_file_path() -> Path:
+    """Return the settings file path without creating its parent directory."""
+    return resolve_config_dir() / _CONFIG_FILE_NAME
+
+
+def get_config_dir() -> Path:
+    """Return the configuration directory, creating it if needed.
+
+    Resolution order:
+    1. ITERATE_CONFIG_DIR environment variable
+    2. ~/.iterate-harness/
+    """
+    config_dir = resolve_config_dir()
     config_dir.mkdir(parents=True, exist_ok=True)
     return config_dir
 

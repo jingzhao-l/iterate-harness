@@ -210,6 +210,7 @@ class IterateHarnessTerminalApp(App[None]):
         Binding("ctrl+r", "refresh_sidebars", "Refresh"),
         Binding("ctrl+k", "toggle_vim", "Vim"),
         Binding("ctrl+v", "toggle_voice", "Voice"),
+        Binding("ctrl+t", "toggle_tasks", "Tasks"),
         Binding("ctrl+d", "quit_session", "Exit"),
     ]
 
@@ -259,6 +260,12 @@ class IterateHarnessTerminalApp(App[None]):
         yield Footer()
 
     async def on_mount(self) -> None:
+        # Apply the user's keybindings.json to the actual Textual bindings.
+        # Before this, the file was parsed into UI state and never consulted by
+        # any key handler, so remapping a key changed nothing.
+        from iterate_harness.keybindings import load_keybindings, textual_keymap
+
+        self.set_keymap(textual_keymap(load_keybindings()))
         self._bundle = await build_runtime(
             prompt=self._config.prompt,
             cwd=None,
@@ -436,6 +443,13 @@ class IterateHarnessTerminalApp(App[None]):
         enabled = toggle_voice_mode()
         self._bundle.app_state.set(voice_enabled=enabled)
         self._refresh_sidebars()
+
+    def action_toggle_tasks(self) -> None:
+        """Show or hide the background-tasks sidebar (``ctrl+t`` by default)."""
+        panel = self.query_one("#tasks-panel", Static)
+        panel.display = not panel.display
+        state = "shown" if panel.display else "hidden"
+        self._set_current_response(f"Tasks panel {state}.")
 
     def action_quit_session(self) -> None:
         self.exit()

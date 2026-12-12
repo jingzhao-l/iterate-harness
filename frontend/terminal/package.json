@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "tsx src/index.tsx"
+    "start": "tsx src/index.tsx",
+    "test": "tsx --test src/keybindings.test.ts"
   },
   "dependencies": {
     "ink": "^5.1.0",

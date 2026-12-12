@@ -47,6 +47,7 @@ from iterate_harness.state import AppState, AppStateStore
 from iterate_harness.services.session_backend import DEFAULT_SESSION_BACKEND, SessionBackend
 from iterate_harness.tools import ToolRegistry, create_default_tool_registry
 from iterate_harness.keybindings import load_keybindings
+from iterate_harness.themes.loader import theme_payload
 
 log = logging.getLogger(__name__)
 
@@ -336,6 +337,7 @@ async def build_runtime(
             bridge_sessions=len(bridge_manager.list_sessions()),
             output_style=settings.output_style,
             keybindings=load_keybindings(),
+            theme_config=theme_payload(settings.theme),
         )
     )
     hook_reloader = HookReloader(get_config_file_path())
@@ -620,6 +622,7 @@ def sync_app_state(bundle: RuntimeBundle) -> None:
         bridge_sessions=len(get_bridge_manager().list_sessions()),
         output_style=settings.output_style,
         keybindings=load_keybindings(),
+        theme_config=theme_payload(settings.theme),
     )
 
 

@@ -1247,6 +1247,94 @@ export interface PersonalizationView {
   summary: Record<string, number | boolean>;
 }
 
+// ---- Appearance & input workbench (themes / styles / keys / voice) ----
+
+export interface AppearanceProblem {
+  section: string;
+  kind: string;
+  target: string;
+  detail: string;
+  remedy: string;
+}
+
+export interface AppearanceThemeRow {
+  name: string;
+  source: "builtin" | "user";
+  active: boolean;
+  colors: Record<string, string>;
+  border_style: string;
+  compact: boolean;
+}
+
+export interface AppearanceStyleRow {
+  name: string;
+  source: "builtin" | "user";
+  chars: number;
+  active: boolean;
+}
+
+export interface AppearanceBindingRow {
+  id: string;
+  label: string;
+  description: string;
+  keys: string[];
+  custom: boolean;
+  supported_in: string[];
+}
+
+export interface AppearanceThemeSection {
+  active: string;
+  active_valid: boolean;
+  directory: string;
+  available: AppearanceThemeRow[];
+  custom_count: number;
+}
+
+export interface AppearanceStyleSection {
+  active: string;
+  active_valid: boolean;
+  directory: string;
+  available: AppearanceStyleRow[];
+  custom_count: number;
+}
+
+export interface AppearanceKeybindingSection {
+  path: string;
+  exists: boolean;
+  malformed: boolean;
+  overrides: Record<string, string>;
+  bindings: Record<string, string>;
+  actions: AppearanceBindingRow[];
+  custom_count: number;
+}
+
+export interface AppearanceVoiceSection {
+  enabled: boolean;
+  available: boolean;
+  reason: string;
+  recorder: string | null;
+  provider: string;
+}
+
+export interface AppearanceView {
+  project_root: string;
+  generated_at: string;
+  config_dir: string;
+  settings_path: string;
+  exists: boolean;
+  active: {
+    theme: string;
+    output_style: string;
+    voice_mode: boolean;
+  };
+  themes: AppearanceThemeSection;
+  output_styles: AppearanceStyleSection;
+  keybindings: AppearanceKeybindingSection;
+  voice: AppearanceVoiceSection;
+  problems: AppearanceProblem[];
+  summary: Record<string, number | boolean>;
+}
+
 // ---- MCP server workbench (live probe of configured servers) ----
 
 export interface McpTool {

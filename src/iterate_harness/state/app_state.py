@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TypedDict
+from typing import Any, TypedDict
 
 
 @dataclass
@@ -35,6 +35,10 @@ class AppState:
     bridge_sessions: int = 0
     output_style: str = "default"
     keybindings: dict[str, str] = field(default_factory=dict)
+    #: Full palette for a **custom** theme (``None`` for builtins, which the
+    #: React frontend already knows). Without this a user theme selected by
+    #: name was silently replaced by the React default palette.
+    theme_config: dict[str, Any] | None = None
 
 
 class AppStateUpdates(TypedDict, total=False):
@@ -60,3 +64,4 @@ class AppStateUpdates(TypedDict, total=False):
     bridge_sessions: int
     output_style: str
     keybindings: dict[str, str]
+    theme_config: dict[str, Any] | None

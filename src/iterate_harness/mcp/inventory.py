@@ -44,7 +44,7 @@ UTC = datetime.timezone.utc
 #: must not turn a diagnostic command into an indefinite wait; 15 s is longer
 #: than a cold `npx` start on a normal machine and short enough to keep the
 #: command useful in CI.
-DEFAULT_PROBE_TIMEOUT_SECONDS = 15.0
+DEFAULT_PROBE_TIMEOUT_SECONDS = 30.0
 #: Closing a session is best-effort; never let it extend the probe budget.
 CLOSE_TIMEOUT_SECONDS = 5.0
 #: Upper bound accepted from callers (CLI/HTTP). Longer means a hung server.

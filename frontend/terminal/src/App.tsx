@@ -13,6 +13,7 @@ import {StatusBar} from './components/StatusBar.js';
 import {SwarmPanel} from './components/SwarmPanel.js';
 import {TodoPanel} from './components/TodoPanel.js';
 import {useBackendSession} from './hooks/useBackendSession.js';
+import {actionForKey, hintForAction} from './keybindings.js';
 import {ThemeProvider, useTheme} from './theme/ThemeContext.js';
 import type {FrontendConfig} from './types.js';
 
@@ -56,8 +57,9 @@ type SelectModalState = {
 
 export function App({config}: {config: FrontendConfig}): React.JSX.Element {
 	const initialTheme = String((config as Record<string, unknown>).theme ?? 'default');
+	const initialThemeConfig = (config as Record<string, unknown>).theme_config ?? null;
 	return (
-		<ThemeProvider initialTheme={initialTheme}>
+		<ThemeProvider initialTheme={initialTheme} initialThemeConfig={initialThemeConfig}>
 			<AppInner config={config} />
 		</ThemeProvider>
 	);
@@ -65,10 +67,11 @@ export function App({config}: {config: FrontendConfig}): React.JSX.Element {
 
 function AppInner({config}: {config: FrontendConfig}): React.JSX.Element {
 	const {exit} = useApp();
-	const {theme, setThemeName} = useTheme();
+	const {theme, setThemeName, setThemeConfig} = useTheme();
 	const [input, setInput] = useState('');
 	const [modalInput, setModalInput] = useState('');
 	const [history, setHistory] = useState<string[]>([]);
+	const [todoCompact, setTodoCompact] = useState(false);
 	const [historyIndex, setHistoryIndex] = useState(-1);
 	const [transientMessage, setTransientMessage] = useState<string | null>(null);
 	const [scriptIndex, setScriptIndex] = useState(0);
@@ -124,11 +127,17 @@ function AppInner({config}: {config: FrontendConfig}): React.JSX.Element {
 	}, [backendSelectPrompt?.requestId]);
 
 	useEffect(() => {
+		const payload = session.status.theme_config;
+		if (payload && typeof payload === 'object') {
+			// A custom theme carries its palette; builtin names stay local.
+			setThemeConfig(payload);
+			return;
+		}
 		const nextTheme = session.status.theme;
 		if (typeof nextTheme === 'string' && nextTheme) {
 			setThemeName(nextTheme);
 		}
-	}, [session.status.theme, setThemeName]);
+	}, [session.status.theme, session.status.theme_config, setThemeName, setThemeConfig]);
 
 	// Current tool name for spinner
 	const currentToolName = useMemo(() => {
@@ -158,6 +167,10 @@ function AppInner({config}: {config: FrontendConfig}): React.JSX.Element {
 	// picker is open, so they never steal keys meant for those surfaces.
 	const panelInputsActive = !session.modal && !selectModal && !backendSelectPrompt && !showPicker;
 	const outputStyle = String(session.status.output_style ?? 'default');
+	const customBindings = session.status.keybindings as
+		| Record<string, string>
+		| undefined;
+	const taskHint = hintForAction(customBindings, 'tasks');
 
 	useEffect(() => {
 		setPickerIndex(0);
@@ -223,25 +236,31 @@ function AppInner({config}: {config: FrontendConfig}): React.JSX.Element {
 		return false;
 	};
 
+	const requestExit = (): void => {
+		if (exitRequestedRef.current) {
+			return;
+		}
+		exitRequestedRef.current = true;
+		session.sendRequest({type: 'shutdown'});
+		// Give the backend a moment to flush and ack the shutdown request
+		// before unmounting, so graceful shutdown is not skipped by an
+		// immediate exit.
+		setTimeout(() => exit(), SHUTDOWN_GRACE_MS);
+	};
+
 	useInput((chunk, key) => {
 		const isPaste = chunk.length > 1 && !key.ctrl && !key.meta;
 		const isEscape = key.escape || chunk === '\u001B';
 
-		// Ctrl+C interrupts a running turn; when idle it exits the TUI.
+		// Ctrl+C interrupts a running turn; when idle it exits the TUI. It is
+		// reserved by both UIs, so it is checked before custom bindings.
 		if (key.ctrl && chunk === 'c') {
 			if (session.busy) {
 				session.sendRequest({type: 'interrupt'});
 				session.setBusyLabel('Stopping current operation...');
 				return;
 			}
-			if (!exitRequestedRef.current) {
-				exitRequestedRef.current = true;
-				session.sendRequest({type: 'shutdown'});
-				// Give the backend a moment to flush and ack the shutdown
-				// request before unmounting, so graceful shutdown is not
-				// skipped by an immediate exit.
-				setTimeout(() => exit(), SHUTDOWN_GRACE_MS);
-			}
+			requestExit();
 			return;
 		}
 
@@ -388,6 +407,22 @@ function AppInner({config}: {config: FrontendConfig}): React.JSX.Element {
 			return;
 		}
 
+		// --- Persisted keybindings (React-supported action subset) ---
+		// Applied after modal/prompt handling so a binding can never hijack a
+		// permission answer or picker navigation, and after Ctrl+C so the
+		// reserved interrupt chord always wins. Unknown/Textual-only actions
+		// fall through instead of being silently swallowed.
+		const boundAction = actionForKey(customBindings, chunk, key);
+		if (boundAction === 'quit') {
+			if (session.busy) {
+				session.sendRequest({type: 'interrupt'});
+				session.setBusyLabel('Stopping current operation...');
+			} else {
+				requestExit();
+			}
+			return;
+		}
+
 		if (session.busy && isEscape) {
 			session.sendRequest({type: 'interrupt'});
 			session.setBusyLabel('Stopping current operation...');
@@ -396,6 +431,24 @@ function AppInner({config}: {config: FrontendConfig}): React.JSX.Element {
 
 		// --- Ignore input while busy ---
 		if (session.busy) {
+			return;
+		}
+
+		if (boundAction === 'clear') {
+			session.sendRequest({type: 'submit_line', line: '/clear'});
+			setTransientMessage('conversation cleared');
+			return;
+		}
+		if (boundAction === 'toggle_vim') {
+			session.sendRequest({type: 'submit_line', line: '/vim toggle'});
+			return;
+		}
+		if (boundAction === 'toggle_voice') {
+			session.sendRequest({type: 'submit_line', line: '/voice toggle'});
+			return;
+		}
+		if (boundAction === 'tasks') {
+			setTodoCompact((value) => !value);
 			return;
 		}
 
@@ -602,7 +655,11 @@ function AppInner({config}: {config: FrontendConfig}): React.JSX.Element {
 
 			{/* Todo panel */}
 		{session.ready && deferredTodoMarkdown ? (
-			<TodoPanel markdown={deferredTodoMarkdown} active={panelInputsActive} />
+			<TodoPanel
+				markdown={deferredTodoMarkdown}
+				compact={todoCompact}
+				toggleHint={taskHint}
+			/>
 		) : null}
 
 		{/* Iterate last-run resume hint (hidden once a live loop dashboard appears) */}

@@ -4,6 +4,7 @@
 import { reportContentType, reportDownloadName } from "./report";
 import type {
   AgentsView,
+  AppearanceView,
   AuditExportFormat,
   AuditView,
   CapabilitiesView,
@@ -949,6 +950,70 @@ export const api = {
   clearPersonalizationFacts: (projectRoot?: string): Promise<OperationResult> =>
     request<OperationResult>(
       `/personalization/facts${buildQuery(projectRoot, { confirm: "true" })}`,
+      { method: "DELETE" },
+    ),
+
+  // Appearance & input workbench. Reads are safe; every write is audited and
+  // the server requires confirm=true (added by these helpers).
+  appearance: (projectRoot?: string): Promise<AppearanceView> =>
+    request<AppearanceView>(`/appearance${buildQuery(projectRoot)}`),
+
+  setAppearanceTheme: (
+    value: string,
+    projectRoot?: string,
+  ): Promise<OperationResult> =>
+    request<OperationResult>(
+      `/appearance/theme${buildQuery(projectRoot, { value, confirm: "true" })}`,
+      { method: "POST" },
+    ),
+
+  setAppearanceOutputStyle: (
+    value: string,
+    projectRoot?: string,
+  ): Promise<OperationResult> =>
+    request<OperationResult>(
+      `/appearance/output-style${buildQuery(projectRoot, {
+        value,
+        confirm: "true",
+      })}`,
+      { method: "POST" },
+    ),
+
+  setAppearanceVoice: (
+    enabled: boolean,
+    projectRoot?: string,
+  ): Promise<OperationResult> =>
+    request<OperationResult>(
+      `/appearance/voice${buildQuery(projectRoot, {
+        enabled: enabled ? "true" : "false",
+        confirm: "true",
+      })}`,
+      { method: "POST" },
+    ),
+
+  bindAppearanceKey: (
+    key: string,
+    action: string,
+    projectRoot?: string,
+  ): Promise<OperationResult> =>
+    request<OperationResult>(
+      `/appearance/keybinding${buildQuery(projectRoot, {
+        key,
+        action,
+        confirm: "true",
+      })}`,
+      { method: "PUT" },
+    ),
+
+  unbindAppearanceKey: (
+    key: string,
+    projectRoot?: string,
+  ): Promise<OperationResult> =>
+    request<OperationResult>(
+      `/appearance/keybinding${buildQuery(projectRoot, {
+        key,
+        confirm: "true",
+      })}`,
       { method: "DELETE" },
     ),
 };

@@ -159,3 +159,66 @@ export const BUILTIN_THEMES: Record<string, ThemeConfig> = {
 export function getTheme(name: string): ThemeConfig {
 	return BUILTIN_THEMES[name] ?? defaultTheme;
 }
+
+function asString(value: unknown): string | null {
+	return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+/**
+ * Convert the backend `theme_config` payload into a renderable palette.
+ *
+ * Only custom themes are sent (builtin names resolve locally), and the payload
+ * intentionally carries a partial palette: every missing slot falls back to
+ * the default theme so an older backend cannot produce `undefined` colors.
+ * Returns `null` when the payload is not a usable object.
+ */
+export function themeFromPayload(payload: unknown): ThemeConfig | null {
+	if (!payload || typeof payload !== 'object') {
+		return null;
+	}
+	const raw = payload as Record<string, unknown>;
+	const name = asString(raw.name);
+	if (!name) {
+		return null;
+	}
+	const colors = (raw.colors && typeof raw.colors === 'object' ? raw.colors : {}) as Record<
+		string,
+		unknown
+	>;
+	const icons = (raw.icons && typeof raw.icons === 'object' ? raw.icons : {}) as Record<
+		string,
+		unknown
+	>;
+	const spinnerValue = icons.spinner;
+	const spinner =
+		Array.isArray(spinnerValue) && spinnerValue.length > 0
+			? spinnerValue.filter((frame): frame is string => typeof frame === 'string')
+			: typeof spinnerValue === 'string'
+				? [spinnerValue]
+				: defaultTheme.icons.spinner;
+
+	return {
+		name,
+		colors: {
+			primary: asString(colors.primary) ?? defaultTheme.colors.primary,
+			secondary: asString(colors.secondary) ?? defaultTheme.colors.secondary,
+			accent: asString(colors.accent) ?? defaultTheme.colors.accent,
+			foreground: asString(colors.foreground) ?? defaultTheme.colors.foreground,
+			background: asString(colors.background) ?? defaultTheme.colors.background,
+			muted: asString(colors.muted) ?? defaultTheme.colors.muted,
+			success: asString(colors.success) ?? defaultTheme.colors.success,
+			warning: asString(colors.warning) ?? defaultTheme.colors.warning,
+			error: asString(colors.error) ?? defaultTheme.colors.error,
+			info: asString(colors.info) ?? defaultTheme.colors.info,
+		},
+		icons: {
+			spinner: spinner.length > 0 ? spinner : defaultTheme.icons.spinner,
+			tool: asString(icons.tool) ?? defaultTheme.icons.tool,
+			assistant: asString(icons.assistant) ?? defaultTheme.icons.assistant,
+			user: asString(icons.user) ?? defaultTheme.icons.user,
+			system: asString(icons.system) ?? defaultTheme.icons.system,
+			success: asString(icons.success) ?? defaultTheme.icons.success,
+			error: asString(icons.error) ?? defaultTheme.icons.error,
+		},
+	};
+}

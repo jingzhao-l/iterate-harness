@@ -21,6 +21,16 @@ def _resolve_theme() -> str:
         return "default"
 
 
+def _resolve_theme_config() -> dict[str, object] | None:
+    """Return the palette for a custom theme (builtins need no payload)."""
+    try:
+        from iterate_harness.themes.loader import theme_payload
+
+        return theme_payload(_resolve_theme())
+    except Exception:
+        return None
+
+
 def _resolve_npm() -> str:
     """Resolve the npm executable (npm.cmd on Windows)."""
     return shutil.which("npm") or "npm"
@@ -211,6 +221,7 @@ async def launch_react_tui(
             ),
             "initial_prompt": prompt,
             "theme": _resolve_theme(),
+            "theme_config": _resolve_theme_config(),
             "version": __version__,
         }
     )
