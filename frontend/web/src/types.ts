@@ -1335,6 +1335,126 @@ export interface AppearanceView {
   summary: Record<string, number | boolean>;
 }
 
+// ---- Sandbox workbench (backends / policy / path boundary) ----
+
+export interface SandboxProblem {
+  section: string;
+  kind: string;
+  target: string;
+  severity: "error" | "warning" | "info" | string;
+  detail: string;
+  remedy: string;
+}
+
+export interface SandboxBackendRow {
+  name: string;
+  label: string;
+  selected: boolean;
+  supported: boolean;
+  available: boolean | null;
+  probed: boolean;
+  reason: string;
+  command: string | null;
+  remedy: string;
+  install_hint: string;
+}
+
+export interface SandboxPlatformSection {
+  name: string;
+  supports_sandbox_runtime: boolean;
+  supports_docker_sandbox: boolean;
+}
+
+export interface SandboxActiveSection {
+  enabled: boolean;
+  backend: string;
+  backend_valid: boolean;
+  state: "disabled" | "active" | "unavailable" | "unknown" | string;
+  headline: string;
+  fail_if_unavailable: boolean;
+  enabled_platforms: string[];
+  env_overrides: string[];
+}
+
+export interface SandboxNetworkSection {
+  allowed_domains: string[];
+  denied_domains: string[];
+  enforced_by: string;
+  docker_ignores_domains: boolean;
+}
+
+export interface SandboxFilesystemSection {
+  project_root: string;
+  allow_read: string[];
+  deny_read: string[];
+  allow_write: string[];
+  deny_write: string[];
+}
+
+export interface SandboxDockerSection {
+  image: string;
+  auto_build_image: boolean;
+  cpu_limit: number;
+  memory_limit: string;
+  extra_mounts: string[];
+  extra_env_keys: string[];
+  extra_env_count: number;
+  extra_env_values_redacted: boolean;
+  session_active: boolean;
+  container_name: string | null;
+}
+
+export interface SandboxSummary {
+  state: string;
+  severity: "ok" | "warning" | "error" | string;
+  backend: string;
+  backend_valid: boolean;
+  enabled: boolean;
+  fail_if_unavailable: boolean;
+  probe: boolean;
+  problem_count: number;
+  error_count: number;
+  warning_count: number;
+  available_backends: string[];
+  active_available: boolean | null;
+}
+
+export interface SandboxView {
+  project_root: string;
+  generated_at: string;
+  settings_path: string;
+  settings_exists: boolean;
+  probe: boolean;
+  platform: SandboxPlatformSection;
+  active: SandboxActiveSection;
+  backends: SandboxBackendRow[];
+  network: SandboxNetworkSection;
+  filesystem: SandboxFilesystemSection;
+  docker: SandboxDockerSection;
+  problems: SandboxProblem[];
+  summary: SandboxSummary;
+}
+
+export interface SandboxPathCheckInput {
+  path: string;
+  mode: "read" | "write";
+  projectRoot?: string;
+}
+
+export interface SandboxPathCheckView {
+  project_root: string;
+  path: string;
+  resolved_path: string;
+  mode: "read" | "write" | string;
+  allowed: boolean;
+  reason: string;
+  rule_type: string | null;
+  rule_source: string | null;
+  rule_pattern: string | null;
+  backend: string;
+  enforcement_note: string;
+}
+
 // ---- MCP server workbench (live probe of configured servers) ----
 
 export interface McpTool {

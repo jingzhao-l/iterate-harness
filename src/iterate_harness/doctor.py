@@ -432,51 +432,84 @@ def _lease_check(project_root: Path) -> DoctorCheck:
 
 
 def _sandbox_check() -> DoctorCheck:
-    """Docker sandbox availability when the user enabled it."""
-    try:
-        from iterate_harness.config.settings import load_settings
-        from iterate_harness.sandbox.docker_backend import get_docker_availability
+    """Sandbox configuration and active-backend availability.
 
-        settings = load_settings()
-    except Exception as exc:  # noqa: BLE001
-        return _check(
-            "sandbox",
-            "沙箱",
-            WARN,
-            detail=f"配置不可读：{exc}",
-            remedy="修复 settings.json 后再运行 `ih doctor`",
-        )
+    Uses the same read-only inventory as ``ih sandbox`` / the WebUI workbench
+    so the two can never disagree. In particular this probes the backend that
+    is actually selected (``srt`` by default, ``docker`` when configured)
+    instead of always asking Docker and reporting an enabled ``srt`` sandbox
+    as "not enabled".
+    """
     try:
-        availability = get_docker_availability(settings)
+        from iterate_harness.sandbox.inventory import build_sandbox_inventory
+
+        inventory = build_sandbox_inventory(probe=True)
     except Exception as exc:  # noqa: BLE001
         return _check(
             "sandbox",
             "沙箱",
             WARN,
             detail=f"探测失败：{exc}",
-            remedy="安装 Docker Desktop/Engine 或关闭沙箱（ITERATE_SANDBOX_ENABLED=0）",
+            remedy="运行 `ih sandbox validate` 查看具体问题；修复后重跑 `ih doctor`",
         )
-    if not availability.enabled:
-        return _check("sandbox", "沙箱", OK, detail="未启用（settings.sandbox.enabled=false）")
-    if availability.available:
-        return _check("sandbox", "沙箱", OK, detail="Docker 可用")
-    if settings.sandbox.fail_if_unavailable:
+
+    active = inventory.get("active") or {}
+    problems = inventory.get("problems") or []
+    settings_problems = [
+        item
+        for item in problems
+        if item.get("kind")
+        in {"settings_file", "settings_json", "settings_sandbox_invalid"}
+    ]
+    if settings_problems:
+        first = settings_problems[0]
         return _check(
             "sandbox",
             "沙箱",
-            FAIL,
-            detail=availability.reason or "Docker 不可用",
-            remedy=(
-                "安装并启动 Docker，或关闭严格模式"
-                "（settings.sandbox.fail_if_unavailable=false）"
-            ),
+            WARN,
+            detail=f"配置不可读：{first.get('detail', '')}",
+            remedy="修复 settings.json 后再运行 `ih doctor`（详见 `ih sandbox validate`）",
         )
+    if not active.get("enabled"):
+        return _check("sandbox", "沙箱", OK, detail="未启用（settings.sandbox.enabled=false）")
+
+    backend = str(active.get("backend") or "")
+    label = (
+        "sandbox-runtime (srt)"
+        if backend == "srt"
+        else ("Docker" if backend == "docker" else backend)
+    )
+    state = str(active.get("state") or "")
+    if state == "active" and problems:
+        first = problems[0]
+        return _check(
+            "sandbox",
+            "沙箱",
+            WARN,
+            detail=(
+                f"{label} 可用，但存在 {len(problems)} 个配置问题 — "
+                f"{first.get('kind')}: {first.get('detail', '')}".strip()
+            ),
+            remedy=f"{first.get('remedy', '运行 `ih sandbox validate` 查看')} "
+            "（完整列表：`ih sandbox validate`）",
+        )
+    if state == "active":
+        detail = "Docker 可用" if backend == "docker" else f"{label} 可用"
+        return _check("sandbox", "沙箱", OK, detail=detail)
+
+    first = problems[0] if problems else {}
+    has_error = any(item.get("severity") == "error" for item in problems)
+    detail = str(first.get("detail") or active.get("headline") or f"{label} 不可用")
+    remedy = str(
+        first.get("remedy")
+        or "运行 `ih sandbox validate` 查看原因；或关闭沙箱（ITERATE_SANDBOX_ENABLED=0）"
+    )
     return _check(
         "sandbox",
         "沙箱",
-        WARN,
-        detail=availability.reason or "Docker 不可用（将退化为本机执行）",
-        remedy="安装并启动 Docker 以获得隔离沙箱",
+        FAIL if has_error else WARN,
+        detail=detail,
+        remedy=remedy,
     )
 
 

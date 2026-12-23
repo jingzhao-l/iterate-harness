@@ -37,6 +37,7 @@ import Mcp from "./pages/Mcp";
 import Personalization from "./pages/Personalization";
 import Plugins from "./pages/Plugins";
 import Appearance from "./pages/Appearance";
+import Sandbox from "./pages/Sandbox";
 
 const NAV_ITEMS = [
   { to: "/", label: "仪表盘", end: true },
@@ -64,6 +65,7 @@ const NAV_ITEMS = [
   { to: "/hooks", label: "生命周期钩子", end: false },
   { to: "/permissions", label: "权限", end: false },
   { to: "/defense", label: "防御守卫", end: false },
+  { to: "/sandbox", label: "沙箱", end: false },
 ];
 
 // Single-key → route map for the "g <key>" jump shortcuts.
@@ -93,6 +95,7 @@ const G_BUFFER_ROUTES: Record<string, string> = {
   h: "/hooks",
   x: "/permissions",
   f: "/defense",
+  z: "/sandbox",
 };
 
 const CONN_LABELS: Record<string, string> = {
@@ -287,6 +290,7 @@ export default function App(): React.JSX.Element {
             <Route path="/hooks" element={<Hooks />} />
             <Route path="/permissions" element={<Permissions />} />
             <Route path="/defense" element={<Defense />} />
+            <Route path="/sandbox" element={<Sandbox />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </ErrorBoundary>

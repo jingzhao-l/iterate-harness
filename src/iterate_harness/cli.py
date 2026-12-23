@@ -763,6 +763,15 @@ plugins_app = typer.Typer(
     invoke_without_command=True,
     no_args_is_help=False,
 )
+sandbox_app = typer.Typer(
+    name="sandbox",
+    help=(
+        "Inspect sandbox backend availability, network/filesystem policy and path "
+        "boundaries (status/check/validate/export)"
+    ),
+    invoke_without_command=True,
+    no_args_is_help=False,
+)
 
 app.add_typer(auth_app)
 app.add_typer(provider_app)
@@ -779,6 +788,7 @@ app.add_typer(personalization_app)
 app.add_typer(appearance_app)
 app.add_typer(mcp_app)
 app.add_typer(plugins_app)
+app.add_typer(sandbox_app)
 
 
 # ---- iterate subcommands ----
@@ -3834,6 +3844,230 @@ def appearance_export(
         text = json.dumps(inventory, ensure_ascii=False, indent=2) + "\n"
     elif normalized in {"markdown", "md"}:
         text = appearance_to_markdown(inventory)
+    else:
+        raise typer.BadParameter("format must be json|markdown (alias: md)")
+
+    if output:
+        from iterate_harness.utils.fs import atomic_write_text
+
+        target = Path(output).expanduser()
+        atomic_write_text(target, text)
+        print(f"已写入 {target}")
+        return
+    print(text, end="" if text.endswith("\n") else "\n")
+
+
+# ---- sandbox (workbench) subcommands ----
+
+
+def _sandbox_project_root(project_root: str | None) -> Path:
+    """Resolve the project root used by the sandbox workbench commands."""
+    return Path(project_root).expanduser() if project_root else Path.cwd()
+
+
+def _sandbox_inventory(
+    project_root: str | None, *, probe: bool
+) -> dict[str, Any]:
+    from iterate_harness.sandbox.inventory import build_sandbox_inventory
+
+    return build_sandbox_inventory(
+        project_root=_sandbox_project_root(project_root), probe=probe
+    )
+
+
+@sandbox_app.callback(invoke_without_command=True)
+def sandbox_root_cmd(
+    ctx: typer.Context,
+    project_root: str | None = typer.Option(
+        None,
+        "--project-root",
+        help="Project root used for policy context and path checks (default: current directory)",
+    ),
+) -> None:
+    """Inspect the sandbox backend, policy and configuration problems.
+
+    Bare ``ih sandbox`` prints the active backend (``srt`` or ``docker``),
+    per-backend availability with copyable remedies, network/filesystem rules,
+    sanitized Docker configuration and every configuration problem. Read-only:
+    it never creates the config directory or starts a sandbox.
+
+    Examples:
+        ih sandbox
+        ih sandbox status --json
+        ih sandbox check src/main.py --mode write
+        ih sandbox validate --strict
+        ih sandbox export --format markdown
+    """
+    if ctx.invoked_subcommand is not None:
+        return
+    from iterate_harness.sandbox.inventory import render_sandbox_inventory
+
+    inventory = _sandbox_inventory(project_root, probe=True)
+    print(render_sandbox_inventory(inventory))
+    raise typer.Exit(0)
+
+
+@sandbox_app.command("status")
+def sandbox_status_cmd(
+    project_root: str | None = typer.Option(
+        None, "--project-root", help="Project root (default: current directory)"
+    ),
+    no_probe: bool = typer.Option(
+        False,
+        "--no-probe",
+        help="Skip `docker info`; the Docker row is reported as unknown",
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Emit the inventory as JSON"),
+) -> None:
+    """Show sandbox backends, policy, Docker config and problems."""
+    from iterate_harness.sandbox.inventory import render_sandbox_inventory
+
+    inventory = _sandbox_inventory(project_root, probe=not no_probe)
+    if as_json:
+        print(json.dumps(inventory, ensure_ascii=False, indent=2))
+        return
+    print(render_sandbox_inventory(inventory))
+
+
+@sandbox_app.command("check")
+def sandbox_check_cmd(
+    path: str = typer.Argument(..., help="Path to test (relative to the project root)"),
+    mode: str = typer.Option(
+        "read", "--mode", help="Boundary to test: read | write"
+    ),
+    project_root: str | None = typer.Option(
+        None, "--project-root", help="Project root used as cwd/boundary"
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Emit the decision as JSON"),
+) -> None:
+    """Check whether a path is inside the sandbox boundary for read or write.
+
+    Exit codes: 0 allowed, 1 denied. Deny rules override allows; relative
+    paths and relative rules resolve against ``--project-root``.
+    """
+    from iterate_harness.sandbox.inventory import evaluate_sandbox_path
+
+    normalized = mode.strip().lower()
+    if normalized not in {"read", "write"}:
+        raise typer.BadParameter("mode 必须是 read 或 write")
+    if not path.strip():
+        raise typer.BadParameter("path 不能为空")
+    cwd = _sandbox_project_root(project_root)
+    try:
+        result = evaluate_sandbox_path(
+            path, cwd, mode="read" if normalized == "read" else "write"
+        )
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    if as_json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        verdict = "允许" if result["allowed"] else "拒绝"
+        print(f"{verdict}: {result['resolved_path']}")
+        print(f"  模式: {result['mode']} · 项目根目录: {result['project_root']}")
+        print(f"  原因: {result['reason']}")
+        if result.get("rule_source"):
+            pattern = result.get("rule_pattern")
+            suffix = f" ({pattern})" if pattern else ""
+            print(f"  规则: {result['rule_source']}{suffix}")
+        if result.get("enforcement_note"):
+            print(f"  注意: {result['enforcement_note']}")
+    raise typer.Exit(0 if result["allowed"] else 1)
+
+
+@sandbox_app.command("validate")
+def sandbox_validate_cmd(
+    project_root: str | None = typer.Option(
+        None, "--project-root", help="Project root (default: current directory)"
+    ),
+    no_probe: bool = typer.Option(
+        False,
+        "--no-probe",
+        help="Skip `docker info` (Docker daemon availability is reported as unknown)",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Treat warnings (including Docker ignoring domain rules) as failures too",
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Emit the findings as JSON"),
+) -> None:
+    """Validate sandbox configuration and backend availability (CI-friendly).
+
+    Exit codes: 0 healthy (warnings ignored unless ``--strict``), 1 problems
+    (or warnings with ``--strict``).
+    """
+    inventory = _sandbox_inventory(project_root, probe=not no_probe)
+    problems = inventory.get("problems") or []
+    summary = inventory.get("summary") or {}
+    error_count = int(summary.get("error_count") or 0)
+    warning_count = int(summary.get("warning_count") or 0)
+    failed = error_count > 0 or (strict and warning_count > 0)
+    if as_json:
+        print(
+            json.dumps(
+                {
+                    "ok": not failed,
+                    "summary": summary,
+                    "problems": problems,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    else:
+        for problem in problems:
+            severity = problem.get("severity", "warning")
+            print(
+                f"[{severity}] {problem.get('section')}/{problem.get('kind')} "
+                f"{problem.get('target')}: {problem.get('detail')}"
+            )
+            if problem.get("remedy"):
+                print(f"  remedy: {problem.get('remedy')}")
+        if failed:
+            print(
+                f"FAILED: {error_count} error(s), {warning_count} warning(s)",
+                file=sys.stderr,
+            )
+        else:
+            ignored = (
+                f", {warning_count} warning(s) ignored (use --strict to fail)"
+                if warning_count
+                else ""
+            )
+            print(
+                f"OK: state={summary.get('state')} backend={summary.get('backend')}"
+                f", no errors{ignored}"
+            )
+    raise typer.Exit(1 if failed else 0)
+
+
+@sandbox_app.command("export")
+def sandbox_export_cmd(
+    format: str = typer.Option(
+        "json", "--format", help="Export format: json|markdown (alias: md)"
+    ),
+    output: str = typer.Option(
+        "", "--output", "-o", help="Write to a file instead of stdout"
+    ),
+    project_root: str | None = typer.Option(
+        None, "--project-root", help="Project root (default: current directory)"
+    ),
+    no_probe: bool = typer.Option(
+        False,
+        "--no-probe",
+        help="Skip `docker info`; the Docker row is reported as unknown",
+    ),
+) -> None:
+    """Export the sandbox inventory as JSON or Markdown."""
+    from iterate_harness.sandbox.inventory import sandbox_to_markdown
+
+    normalized = format.strip().lower()
+    inventory = _sandbox_inventory(project_root, probe=not no_probe)
+    if normalized == "json":
+        text = json.dumps(inventory, ensure_ascii=False, indent=2) + "\n"
+    elif normalized in {"markdown", "md"}:
+        text = sandbox_to_markdown(inventory)
     else:
         raise typer.BadParameter("format must be json|markdown (alias: md)")
 

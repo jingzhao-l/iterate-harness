@@ -41,6 +41,9 @@ import type {
   ReportView,
   RunDiffView,
   RunSummary,
+  SandboxPathCheckInput,
+  SandboxPathCheckView,
+  SandboxView,
   SchedulesView,
   ScheduleUpsertInput,
   SkillDetail,
@@ -1015,6 +1018,22 @@ export const api = {
         confirm: "true",
       })}`,
       { method: "DELETE" },
+    ),
+
+  // Sandbox workbench. Both calls are read-only simulations: the inventory
+  // never creates config files, and the path check executes nothing. Pass
+  // probe=false to skip `docker info` (Docker then reports `unknown`).
+  sandbox: (projectRoot?: string, probe = true): Promise<SandboxView> =>
+    request<SandboxView>(
+      `/sandbox${buildQuery(projectRoot, { probe: probe ? "true" : "false" })}`,
+    ),
+
+  checkSandboxPath: (input: SandboxPathCheckInput): Promise<SandboxPathCheckView> =>
+    request<SandboxPathCheckView>(
+      `/sandbox/check${buildQuery(input.projectRoot, {
+        path: input.path,
+        mode: input.mode,
+      })}`,
     ),
 };
 

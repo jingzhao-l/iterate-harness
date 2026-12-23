@@ -1334,6 +1334,66 @@ class AppearanceView(BaseModel):
     summary: dict[str, Any] = Field(default_factory=dict)
 
 
+class SandboxProblem(BaseModel):
+    """A sandbox configuration/availability problem with a copyable remedy."""
+
+    section: str
+    kind: str
+    target: str = ""
+    severity: str = "warning"
+    detail: str
+    remedy: str = ""
+
+
+class SandboxBackendRow(BaseModel):
+    """One sandbox backend (srt / docker) and its availability."""
+
+    name: str
+    label: str
+    selected: bool = False
+    supported: bool = False
+    available: bool | None = None
+    probed: bool = True
+    reason: str = ""
+    command: str | None = None
+    remedy: str = ""
+    install_hint: str = ""
+
+
+class SandboxView(BaseModel):
+    """Read-only sandbox workbench inventory (design §17.3 P24)."""
+
+    project_root: str
+    generated_at: str
+    settings_path: str
+    settings_exists: bool = False
+    probe: bool = True
+    platform: dict[str, Any] = Field(default_factory=dict)
+    active: dict[str, Any] = Field(default_factory=dict)
+    backends: list[SandboxBackendRow] = Field(default_factory=list)
+    network: dict[str, Any] = Field(default_factory=dict)
+    filesystem: dict[str, Any] = Field(default_factory=dict)
+    docker: dict[str, Any] = Field(default_factory=dict)
+    problems: list[SandboxProblem] = Field(default_factory=list)
+    summary: dict[str, Any] = Field(default_factory=dict)
+
+
+class SandboxPathCheckResponse(BaseModel):
+    """Result of simulating the sandbox boundary for one path."""
+
+    project_root: str
+    path: str
+    resolved_path: str
+    mode: str
+    allowed: bool
+    reason: str
+    rule_type: str | None = None
+    rule_source: str | None = None
+    rule_pattern: str | None = None
+    backend: str = ""
+    enforcement_note: str = ""
+
+
 class McpToolRow(BaseModel):
     """One tool exposed by a probed MCP server (design §17.3 P21)."""
 
@@ -1539,6 +1599,10 @@ __all__ = [
     "AppearanceStyleRow",
     "AppearanceThemeRow",
     "AppearanceView",
+    "SandboxBackendRow",
+    "SandboxPathCheckResponse",
+    "SandboxProblem",
+    "SandboxView",
     "OperationResult",
     "PersonalizationFact",
     "PersonalizationProblem",

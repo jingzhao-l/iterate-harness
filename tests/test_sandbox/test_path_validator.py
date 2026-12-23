@@ -70,6 +70,29 @@ def test_extra_allow_paths_respected(tmp_path):
     assert allowed is True
 
 
+def test_relative_extra_allow_is_resolved_against_cwd(tmp_path, monkeypatch):
+    """Relative extra_allowed entries are relative to the project cwd.
+
+    Previously they were resolved against the process cwd, so the same config
+    allowed a sibling directory only when the process happened to run from the
+    right directory.
+    """
+    cwd = tmp_path / "project"
+    cwd.mkdir()
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    target = shared / "data.csv"
+    target.touch()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+
+    allowed, reason = validate_sandbox_path(target, cwd, extra_allowed=["../shared"])
+
+    assert allowed is True
+    assert reason == ""
+
+
 def test_relative_path_within_cwd(tmp_path):
     cwd = tmp_path / "project"
     cwd.mkdir()

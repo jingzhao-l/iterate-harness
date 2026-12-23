@@ -155,6 +155,89 @@ def test_sandbox_check_not_enabled_is_ok(monkeypatch: pytest.MonkeyPatch) -> Non
     assert sandbox.status == OK
 
 
+def _sandbox_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sandbox: dict[str, object]
+) -> None:
+    for key in (
+        "ITERATE_SANDBOX_ENABLED",
+        "ITERATE_SANDBOX_FAIL_IF_UNAVAILABLE",
+        "ITERATE_SANDBOX_BACKEND",
+        "ITERATE_SANDBOX_DOCKER_IMAGE",
+    ):
+        monkeypatch.delenv(key, raising=False)
+    config = tmp_path / "config"
+    config.mkdir(parents=True, exist_ok=True)
+    (config / "settings.json").write_text(
+        json.dumps({"sandbox": sandbox}), encoding="utf-8"
+    )
+    monkeypatch.setenv("ITERATE_CONFIG_DIR", str(config))
+
+
+def test_sandbox_check_probes_active_srt_backend(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An enabled srt sandbox must not be reported as '未启用'."""
+    from iterate_harness.sandbox import inventory as inventory_module
+
+    _sandbox_config(tmp_path, monkeypatch, {"enabled": True, "backend": "srt"})
+    monkeypatch.setattr(inventory_module, "get_platform", lambda: "macos")
+    monkeypatch.setattr(
+        inventory_module.shutil,
+        "which",
+        lambda name: {"srt": "/opt/bin/srt", "sandbox-exec": "/usr/bin/sandbox-exec"}.get(
+            name
+        ),
+    )
+    report = run_doctor(tmp_path)
+    sandbox = next(c for c in report.checks if c.id == "sandbox")
+    assert sandbox.status == OK
+    assert "srt" in sandbox.detail
+    assert "未启用" not in sandbox.detail
+
+
+def test_sandbox_check_srt_unavailable_warns_or_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from iterate_harness.sandbox import inventory as inventory_module
+
+    monkeypatch.setattr(inventory_module, "get_platform", lambda: "macos")
+    monkeypatch.setattr(inventory_module.shutil, "which", lambda name: None)
+    _sandbox_config(
+        tmp_path,
+        monkeypatch,
+        {"enabled": True, "backend": "srt", "fail_if_unavailable": False},
+    )
+    warn_report = run_doctor(tmp_path)
+    sandbox = next(c for c in warn_report.checks if c.id == "sandbox")
+    assert sandbox.status == WARN
+    assert "未启用" not in sandbox.detail
+    assert sandbox.remedy
+
+    _sandbox_config(
+        tmp_path,
+        monkeypatch,
+        {"enabled": True, "backend": "srt", "fail_if_unavailable": True},
+    )
+    fail_report = run_doctor(tmp_path)
+    sandbox = next(c for c in fail_report.checks if c.id == "sandbox")
+    assert sandbox.status == FAIL
+    assert sandbox.remedy
+
+
+def test_sandbox_check_reports_invalid_backend(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from iterate_harness.sandbox import inventory as inventory_module
+
+    monkeypatch.setattr(inventory_module, "get_platform", lambda: "macos")
+    monkeypatch.setattr(inventory_module.shutil, "which", lambda name: None)
+    _sandbox_config(tmp_path, monkeypatch, {"enabled": True, "backend": "Docker"})
+    report = run_doctor(tmp_path)
+    sandbox = next(c for c in report.checks if c.id == "sandbox")
+    assert sandbox.status == FAIL
+    assert "Docker" in sandbox.detail
+
+
 def test_validation_check_without_config_warns(tmp_path: Path) -> None:
     """No iterate.config.yaml → advisory warn (built-in defaults)."""
     report = run_doctor(tmp_path)

@@ -2,6 +2,24 @@
 
 All notable changes to iterate-harness should be recorded in this file.
 
+## [2.36.0] - 2026-12-23
+
+**版本判断：minor。** 新增一个用户可感知能力（沙箱工作台：CLI `ih sandbox [status|check|validate|export]`、只读 WebUI 路由 `GET /api/v1/sandbox` 与 `GET /api/v1/sandbox/check`、**沙箱**页与 `g z` 快捷键、`ih doctor` 沙箱检查升级），并修复两处沙箱相关缺陷；既有命令、参数、API 形状与数据格式均不动（新命令与新路由均为新增），按加法语义判为 minor。
+
+- **沙箱第一次能看清、能预演、能当 CI 门禁。** 沙箱配置在 `settings.sandbox` 下，但此前只在 `ih doctor` 里探测一下 Docker：启用 `srt` 会被误报成「未启用」，Docker 后端忽略域名规则无人提醒，允许/拒绝路径冲突与非法 Docker 限制静默失效，想知道「这个路径会不会越界」只能等真实工具调用失败。新增 `sandbox/inventory.py`：只读地探测 `srt` 与 Docker 两个后端（`probe=False` / `--no-probe` 绝不运行 `docker info`，Docker 如实报 `unknown` 而非健康），输出当前状态、每个后端的可用性/原因/可复制 remedy/安装提示、网络策略（含 Docker 始终断网因而域名规则不生效的警告）、文件系统 allow/deny 规则、脱敏后的 Docker 配置（`extra_env` 只暴露键名、值永不输出）以及配置问题（无效后端、后端不可用按 `fail_if_unavailable` 区分 error/warning、Docker 域名规则无效、allow/deny 冲突、未知 `enabled_platforms`、非法 cpu/memory/mount/env 键），每条问题带 remedy。`evaluate_sandbox_path` 按运行时语义预演读取/写入路径：相对路径与相对规则都按 `--project-root` 解析，显式 deny 优先，`allow_write` 默认 `["."]`、留空即失败关闭，Docker 后端附 `enforcement_note`。`ih sandbox` / `status` / `check <path> --mode read|write`（0 允许 / 1 拒绝 / 2 参数错误）/ `validate [--strict]`（默认错误失败、`--strict` 警告也失败）/ `export --format json|markdown`、`GET /api/v1/sandbox`（`probe`/`project_root`）、`GET /api/v1/sandbox/check`（`path`/`mode`/`project_root`，非法 mode 或空路径 422）与 WebUI **沙箱**页（`g z`，含后端表、问题优先列表、配置摘要与一键示例的路径边界预演 + 可复制等价命令）共用同一模型。
+- **修复：`ih doctor` 沙箱检查只认 Docker，误报 `srt` 与无效后端。** `doctor._sandbox_check()` 改用 `build_sandbox_inventory(probe=True)`：`srt` 可用时正确报告已启用/可用，`srt` 或 Docker 不可用时给出对应 remedy，未知后端报错而不是被当成未启用；`probe=False` 的未知状态与警告也会如实呈现。
+- **修复：相对 `extra_allowed` 路径规则按进程 cwd 而非传入项目根解析。** `validate_sandbox_path` 里相对 `extra_allowed` 条目现在以传入的 `cwd` 为基准解析，因此以其它项目根构建的边界检查与页面预演不会受服务进程当前目录影响。
+- **只读且不落盘。** 工作台只读取 `settings.json` 的 `sandbox` 段（损坏 JSON 降级为带 remedy 的问题，不创建目录、不隔离/改写文件），并按 `ITERATE_SANDBOX_ENABLED` / `ITERATE_SANDBOX_FAIL_IF_UNAVAILABLE` / `ITERATE_SANDBOX_BACKEND` / `ITERATE_SANDBOX_DOCKER_IMAGE` 计算生效配置，只回显被覆盖的变量名、绝不回显值；端到端验证前后 `settings.json` 哈希不变。
+- **文档同步。** 中英 README 增加 `ih sandbox` 示例、能力说明、**沙箱**页（`g z`）段落与目录树条目；`DESIGN-iterate-harness.md` §17.3 增 P24、§17.4 增 `sandbox/inventory.py` / `web/routes/sandbox.py` 与两条路由契约、文档历史增 v2.36；版本号在 `__init__.py`、`npm/package.json`、`frontend/web/package.json` 与 lock 中同步为 2.36.0。
+
+**核验（本机，2026-12-23）：**
+
+- `pytest tests/ -q` → **3854 passed, 6 skipped**（基线 3801 + 53：沙箱清单/CLI/Web 路由与 doctor、路径校验回归新增）。
+- `ruff check src tests scripts` → All checks passed；`mypy src` → Success: no issues found in 311 source files（基线 309 + 2 个新模块）。
+- 前端 `vitest run` → **28 files / 304 tests passed**（基线 27 files / 292 tests；新增 sandbox 辅助函数 12 条）；`tsc --noEmit` 通过；`vite build` 成功（106 modules，527.67 kB JS / 33.06 kB CSS）。
+- React 终端 `tsc --noEmit` 通过、`npm test` → **6 passed**；npm 包装器 `node --test test/*.test.js` → **89 passed**。
+- 真实 CLI 端到端（临时 `ITERATE_CONFIG_DIR` + 项目根）：隔离配置下 `sandbox status --json --no-probe` 退出 0、`probe=false` 跳过 Docker 探测且 `srt` 不可用如实报 `unavailable`、Docker env 值不泄露；`check src/main.py --mode write` 允许（0）、`check README.md --mode write` 拒绝（1）、`check .env` 命中 deny 拒绝（1）、`check ../outside.txt` 拒绝（1）；`validate` 默认 0，`validate --strict` 因 5 条警告退出 1；非法 mode 退出 2；`export --format markdown` 输出完整文档；前后 `settings.json` 哈希一致。真实 HTTP：`GET /api/v1/sandbox?probe=false` 200，`GET /api/v1/sandbox/check` 允许/拒绝 200，非法 `mode` 422。
+
 ## [2.35.0] - 2026-12-12
 
 **版本判断：minor。** 新增一个用户可感知能力（外观与输入工作台：CLI `ih appearance [list|show|set|bind|unbind|validate|export]`、六个 WebUI 路由、**外观与输入**页与 `g i` 快捷键、`ih doctor` 检查），并修复五处「设置存在却不生效 / 坏配置静默消失」缺陷；既有命令、参数、API 形状与数据格式均不动（新命令与新路由均为新增），按加法语义判为 minor。

@@ -27,7 +27,12 @@ def validate_sandbox_path(
 
     # Secondary: check extra allowed paths (from filesystem settings)
     for allowed in extra_allowed or []:
-        allowed_path = Path(allowed).expanduser().resolve()
+        allowed_path = Path(allowed).expanduser()
+        # Relative entries are relative to the project cwd, never the process
+        # cwd (the same semantics evaluate_sandbox_path and srt use).
+        if not allowed_path.is_absolute():
+            allowed_path = resolved_cwd / allowed_path
+        allowed_path = allowed_path.resolve()
         try:
             resolved.relative_to(allowed_path)
             return True, ""
