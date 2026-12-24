@@ -125,6 +125,40 @@ def test_auth_check_missing_credential_is_fail(monkeypatch: pytest.MonkeyPatch) 
     assert "auth login" in auth.remedy
 
 
+def test_auth_env_hint_uses_shared_auth_source_mapping() -> None:
+    """Regression: ORCA_KEY was missing from doctor's local env mapping."""
+    from iterate_harness.doctor import _auth_env_hint
+
+    assert _auth_env_hint("orcarouter_api_key") == "ORCA_KEY"
+    assert _auth_env_hint("zhipu_api_key") == "ZHIPUAI_API_KEY"
+    assert _auth_env_hint("anthropic_api_key") == "ANTHROPIC_API_KEY"
+    assert _auth_env_hint("local") == ""
+    assert _auth_env_hint("unknown_source") == ""
+
+
+def test_auth_check_orcarouter_missing_remedy_names_orca_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from iterate_harness.auth import manager as auth_manager
+    from iterate_harness.auth import storage as auth_storage
+    from iterate_harness.config import settings as settings_module
+
+    monkeypatch.delenv("ORCA_KEY", raising=False)
+    monkeypatch.setattr(
+        auth_storage, "load_credential", lambda *_args, **_kwargs: None
+    )
+    monkeypatch.setattr(
+        auth_manager, "load_credential", lambda *_args, **_kwargs: None
+    )
+    settings = settings_module.Settings(active_profile="orcarouter").materialize_active_profile()
+    monkeypatch.setattr(settings_module, "load_settings", lambda *a, **k: settings)
+
+    report = run_doctor(Path.cwd())
+    auth = next(c for c in report.checks if c.id == "auth")
+    assert auth.status == FAIL
+    assert "ORCA_KEY" in auth.remedy
+
+
 def test_storage_check_unwritable_is_fail(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """An unwritable data dir is a hard fail with a remedy."""
     import stat

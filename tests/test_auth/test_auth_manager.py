@@ -16,16 +16,15 @@ from iterate_harness.auth import storage as storage_module
 from iterate_harness.auth.flows import ApiKeyFlow
 from iterate_harness.auth.manager import AuthManager
 from iterate_harness.auth.storage import load_credential, store_credential
-from iterate_harness.config.settings import ProviderProfile, Settings
+from iterate_harness.config.settings import AUTH_SOURCE_ENV_VARS, ProviderProfile, Settings
 
 
 @pytest.fixture(autouse=True)
 def _isolated_env(tmp_path: Path, monkeypatch):
     """Point config at a temp dir and pin credential storage to the file backend."""
     monkeypatch.setenv("ITERATE_CONFIG_DIR", str(tmp_path))
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    for var in AUTH_SOURCE_ENV_VARS.values():
+        monkeypatch.delenv(var, raising=False)
     monkeypatch.setattr(storage_module, "_keyring_available", lambda: False)
 
 
@@ -253,6 +252,84 @@ def test_get_profile_statuses_missing_then_configured():
 
     store_credential("deepseek", "api_key", "sk-file")
     assert _manager(active_profile="deepseek").get_profile_statuses()["deepseek"]["configured"] is True
+
+
+def test_get_auth_source_statuses_honors_every_source_env_var(monkeypatch):
+    """Regression: only anthropic/openai env vars used to be checked, so a
+    configured deepseek/orcarouter/etc. key still reported missing."""
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-ds-env")
+    monkeypatch.setenv("ORCA_KEY", "sk-orca-env")
+    manager = _manager(active_profile="deepseek")
+
+    statuses = manager.get_auth_source_statuses()
+
+    assert statuses["deepseek_api_key"]["configured"] is True
+    assert statuses["deepseek_api_key"]["source"] == "env"
+    assert statuses["deepseek_api_key"]["active"] is True
+    assert "DEEPSEEK_API_KEY" in statuses["deepseek_api_key"]["detail"]
+    assert statuses["orcarouter_api_key"]["configured"] is True
+    assert statuses["orcarouter_api_key"]["source"] == "env"
+    assert "ORCA_KEY" in statuses["orcarouter_api_key"]["detail"]
+    assert statuses["anthropic_api_key"]["configured"] is False
+    assert statuses["anthropic_api_key"]["source"] == "missing"
+
+
+def test_get_auth_source_statuses_reports_flat_settings_origin():
+    manager = _manager(active_profile="claude-api", api_key="sk-settings")
+    status = manager.get_auth_source_statuses()["anthropic_api_key"]
+    assert status["configured"] is True
+    assert status["source"] == "settings"
+    assert status["state"] == "configured"
+
+
+def _slotted_profile() -> ProviderProfile:
+    return ProviderProfile(
+        label="Team Work",
+        provider="openai",
+        api_format="openai",
+        auth_source="openai_api_key",
+        default_model="gpt-5.4",
+        credential_slot="work",
+    )
+
+
+def test_get_profile_statuses_slot_is_not_satisfied_by_provider_level_credential():
+    """Regression: a slotted profile must resolve its own slot, not the
+    provider-level credential/settings that resolve_auth ignores for slots."""
+    store_credential("openai", "api_key", "sk-provider")
+    manager = _manager(
+        active_profile="team-work", profiles={"team-work": _slotted_profile()}
+    )
+    statuses = manager.get_profile_statuses()
+
+    assert statuses["team-work"]["configured"] is False
+    assert statuses["team-work"]["auth_state"] == "missing"
+    # A non-slotted profile still sees the provider-level credential.
+    assert statuses["openai-compatible"]["configured"] is True
+
+    store_credential("profile:work", "api_key", "sk-slot")
+    manager = _manager(
+        active_profile="team-work", profiles={"team-work": _slotted_profile()}
+    )
+    assert manager.get_profile_statuses()["team-work"]["configured"] is True
+
+
+def test_get_profile_statuses_slot_ignores_flat_api_key_and_accepts_env(monkeypatch):
+    manager = _manager(
+        active_profile="team-work",
+        profiles={"team-work": _slotted_profile()},
+        api_key="sk-settings",
+    )
+    assert manager.get_profile_statuses()["team-work"]["configured"] is False
+    # The non-slotted active profile does use the flat settings key.
+    plain = _manager(active_profile="claude-api", api_key="sk-settings")
+    assert plain.get_profile_statuses()["claude-api"]["configured"] is True
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-env")
+    manager = _manager(
+        active_profile="team-work", profiles={"team-work": _slotted_profile()}
+    )
+    assert manager.get_profile_statuses()["team-work"]["configured"] is True
 
 
 # ---------------------------------------------------------------------------

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import logging
+import os
 from typing import Any
 
 from iterate_harness.config.settings import (
     ProviderProfile,
     Settings,
+    auth_source_env_var,
     auth_source_provider_name,
     auth_source_uses_api_key,
     builtin_provider_profile_names,
@@ -116,8 +118,6 @@ class AuthManager:
 
     def get_auth_source_statuses(self) -> dict[str, Any]:
         """Return auth source configuration status."""
-        import os
-
         active_profile_name, active_profile = self.settings.resolve_profile()
         result: dict[str, Any] = {}
         for source in _AUTH_SOURCES:
@@ -126,28 +126,24 @@ class AuthManager:
             state = "missing"
             detail = ""
             storage_provider = auth_source_provider_name(source)
-            if source == "anthropic_api_key":
-                if os.environ.get("ANTHROPIC_API_KEY"):
-                    configured = True
-                    origin = "env"
-                    state = "configured"
-                elif load_credential(storage_provider, "api_key") or self.settings.api_key:
-                    configured = True
-                    origin = "file"
-                    state = "configured"
-            elif source == "openai_api_key":
-                if os.environ.get("OPENAI_API_KEY"):
-                    configured = True
-                    origin = "env"
-                    state = "configured"
-                elif load_credential(storage_provider, "api_key"):
-                    configured = True
-                    origin = "file"
-                    state = "configured"
+            env_var = auth_source_env_var(source)
+            if env_var and os.environ.get(env_var):
+                # Every API-key source reads its own env var in resolve_auth;
+                # only anthropic/openai used to be checked here, so the others
+                # reported "missing" even when the key was exported.
+                configured = True
+                origin = "env"
+                state = "configured"
+                detail = f"environment variable {env_var}"
             elif load_credential(storage_provider, "api_key"):
                 configured = True
                 origin = "file"
                 state = "configured"
+            elif source == "anthropic_api_key" and self.settings.api_key:
+                configured = True
+                origin = "settings"
+                state = "configured"
+                detail = "settings.json api_key"
             result[source] = {
                 "configured": configured,
                 "source": origin,
@@ -172,8 +168,6 @@ class AuthManager:
                 ...
             }
         """
-        import os
-
         active = self.get_active_provider()
         result: dict[str, Any] = {}
 
@@ -226,10 +220,21 @@ class AuthManager:
                 configured = True
                 auth_state = "configured"
             elif auth_source_uses_api_key(profile.auth_source):
+                # Mirror Settings.resolve_auth exactly: a profile-scoped
+                # credential slot takes precedence, then the auth source's env
+                # var, then an explicit flat settings.api_key (unless a slot is
+                # set), then the profile's storage namespace. Provider-level
+                # credentials/env status must not leak into a slotted profile.
+                env_var = auth_source_env_var(profile.auth_source)
+                env_configured = bool(env_var and os.environ.get(env_var))
                 storage_provider = credential_storage_provider_name(name, profile)
-                configured = bool(load_credential(storage_provider, "api_key")) or configured
-                if not configured and name == active and bool(self.settings.api_key):
-                    configured = True
+                stored = bool(load_credential(storage_provider, "api_key"))
+                explicit = bool(
+                    name == active
+                    and self.settings.api_key
+                    and not profile.credential_slot
+                )
+                configured = stored or env_configured or explicit
                 auth_state = "configured" if configured else "missing"
             statuses[name] = {
                 "label": display_label_for_profile(name, profile),

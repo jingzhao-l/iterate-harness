@@ -1394,6 +1394,116 @@ class SandboxPathCheckResponse(BaseModel):
     enforcement_note: str = ""
 
 
+class ProviderProblem(BaseModel):
+    """A provider/credential configuration problem with a copyable remedy."""
+
+    section: str
+    kind: str
+    target: str = ""
+    severity: str = "warning"
+    detail: str
+    remedy: str = ""
+
+
+class ProviderProfileRow(BaseModel):
+    """One merged provider profile with resolved auth and validation issues."""
+
+    name: str
+    label: str
+    origin: str = "custom"
+    active: bool = False
+    valid: bool = True
+    issues: list[str] = Field(default_factory=list)
+    provider: str = ""
+    api_format: str = ""
+    auth_source: str = ""
+    base_url: str = ""
+    model: str = ""
+    configured_model: str = ""
+    default_model: str = ""
+    last_model: str = ""
+    credential_slot: str = ""
+    credential_namespace: str = ""
+    env_var: str = ""
+    allowed_models: list[str] = Field(default_factory=list)
+    context_window_tokens: int | None = None
+    auto_compact_threshold_tokens: int | None = None
+    signup_url: str = ""
+    configured: bool = False
+    auth_state: str = "missing"
+    credential_source: str = "missing"
+    missing_reason: str = ""
+    remedy: str = ""
+
+
+class ProviderAuthSourceRow(BaseModel):
+    """One known API-key auth source and whether it is configured."""
+
+    auth_source: str
+    provider: str
+    env_var: str
+    configured: bool = False
+    source: str = "missing"
+    state: str = "missing"
+    active: bool = False
+
+
+class ProviderCredentialsView(BaseModel):
+    """Sanitized metadata of credentials.json (never contains secret values)."""
+
+    path: str
+    exists: bool = False
+    file_mode: str = ""
+    permissions_ok: bool = True
+    readable: bool = True
+    corrupted: bool = False
+    error: str = ""
+    legacy_plaintext: bool = False
+    providers: list[str] = Field(default_factory=list)
+    entries: list[dict[str, Any]] = Field(default_factory=list)
+    undecryptable: list[dict[str, str]] = Field(default_factory=list)
+    keyring_available: bool = False
+
+
+class ProviderActiveView(BaseModel):
+    """Effective active profile after saved and environment overrides."""
+
+    name: str
+    label: str
+    valid: bool = True
+    provider: str = ""
+    api_format: str = ""
+    base_url: str = ""
+    model: str = ""
+    auth_source: str = ""
+    configured: bool = False
+    auth_state: str = "missing"
+    credential_source: str = "missing"
+    env_var: str = ""
+    missing_reason: str = ""
+    remedy: str = ""
+    env_overrides: list[str] = Field(default_factory=list)
+
+
+class ProviderView(BaseModel):
+    """Read-only provider & auth workbench inventory (design §17.3 P25)."""
+
+    project_root: str
+    generated_at: str
+    config_dir: str
+    settings_path: str
+    settings_exists: bool = False
+    credentials_path: str
+    credentials_exists: bool = False
+    env_overrides: list[str] = Field(default_factory=list)
+    active: ProviderActiveView
+    profiles: list[ProviderProfileRow] = Field(default_factory=list)
+    auth_sources: list[ProviderAuthSourceRow] = Field(default_factory=list)
+    credentials: ProviderCredentialsView
+    problems: list[ProviderProblem] = Field(default_factory=list)
+    summary: dict[str, Any] = Field(default_factory=dict)
+
+
 class McpToolRow(BaseModel):
     """One tool exposed by a probed MCP server (design §17.3 P21)."""
 
@@ -1603,6 +1713,12 @@ __all__ = [
     "SandboxPathCheckResponse",
     "SandboxProblem",
     "SandboxView",
+    "ProviderActiveView",
+    "ProviderAuthSourceRow",
+    "ProviderCredentialsView",
+    "ProviderProblem",
+    "ProviderProfileRow",
+    "ProviderView",
     "OperationResult",
     "PersonalizationFact",
     "PersonalizationProblem",

@@ -35,6 +35,7 @@ import type {
   PluginRow,
   PreflightQuery,
   PreflightResponse,
+  ProviderView,
   ReportGenerateKind,
   ReportGenerateResult,
   ReportPreview,
@@ -1035,6 +1036,10 @@ export const api = {
         mode: input.mode,
       })}`,
     ),
+
+  // Provider & auth workbench (read-only; secrets are never returned).
+  providers: (projectRoot?: string): Promise<ProviderView> =>
+    request<ProviderView>(`/providers${buildQuery(projectRoot)}`),
 };
 
 

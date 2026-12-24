@@ -377,6 +377,30 @@ def resolve_model_setting(
     return configured
 
 
+#: Environment variable each API-key auth source reads, in resolution order
+#: after a profile-scoped credential slot. Shared by ``resolve_auth``, the auth
+#: manager, ``ih doctor`` and the provider workbench so adding a provider can
+#: never leave one surface reporting "missing" while another accepts the key.
+AUTH_SOURCE_ENV_VARS: dict[str, str] = {
+    "anthropic_api_key": "ANTHROPIC_API_KEY",
+    "openai_api_key": "OPENAI_API_KEY",
+    "gemini_api_key": "GEMINI_API_KEY",
+    "deepseek_api_key": "DEEPSEEK_API_KEY",
+    "dashscope_api_key": "DASHSCOPE_API_KEY",
+    "moonshot_api_key": "MOONSHOT_API_KEY",
+    "minimax_api_key": "MINIMAX_API_KEY",
+    "zhipu_api_key": "ZHIPUAI_API_KEY",
+    "siliconflow_api_key": "SILICONFLOW_API_KEY",
+    "nvidia_api_key": "NVIDIA_API_KEY",
+    "orcarouter_api_key": "ORCA_KEY",
+}
+
+
+def auth_source_env_var(auth_source: str) -> str:
+    """Return the environment variable read for *auth_source* ("" if none)."""
+    return AUTH_SOURCE_ENV_VARS.get(auth_source, "")
+
+
 def auth_source_provider_name(auth_source: str) -> str:
     """Map an auth source to the storage/runtime provider name."""
     mapping = {
@@ -754,19 +778,7 @@ class Settings(BaseModel):
 
         storage_provider = credential_storage_provider_name(profile_name, profile)
 
-        env_var = {
-            "anthropic_api_key": "ANTHROPIC_API_KEY",
-            "openai_api_key": "OPENAI_API_KEY",
-            "gemini_api_key": "GEMINI_API_KEY",
-            "deepseek_api_key": "DEEPSEEK_API_KEY",
-            "dashscope_api_key": "DASHSCOPE_API_KEY",
-            "moonshot_api_key": "MOONSHOT_API_KEY",
-            "minimax_api_key": "MINIMAX_API_KEY",
-            "zhipu_api_key": "ZHIPUAI_API_KEY",
-            "siliconflow_api_key": "SILICONFLOW_API_KEY",
-            "nvidia_api_key": "NVIDIA_API_KEY",
-            "orcarouter_api_key": "ORCA_KEY",
-        }.get(auth_source)
+        env_var = auth_source_env_var(auth_source)
         if env_var:
             env_value = os.environ.get(env_var, "")
             if env_value:

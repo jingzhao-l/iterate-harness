@@ -4788,6 +4788,124 @@ def provider_remove(
     print(f"Removed provider profile: {name}", flush=True)
 
 
+@provider_app.command("status")
+def provider_status(
+    as_json: bool = typer.Option(False, "--json", help="Emit the inventory as JSON"),
+) -> None:
+    """Show provider profiles, credential sources and validation problems.
+
+    Read-only: never creates the config directory or writes settings/credentials,
+    and never prints secret values (only environment variable names, storage
+    namespaces and credential sources such as env/file/keyring/local/missing).
+    """
+    from iterate_harness.auth.inventory import (
+        build_provider_inventory,
+        render_provider_inventory,
+    )
+
+    inventory = build_provider_inventory()
+    if as_json:
+        print(json.dumps(inventory, ensure_ascii=False, indent=2))
+        return
+    print(render_provider_inventory(inventory))
+
+
+@provider_app.command("validate")
+def provider_validate(
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Treat warnings (missing active credential, loose credential permissions, collisions) as failures too",
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Emit the findings as JSON"),
+) -> None:
+    """Validate provider profiles, credential storage and auth readiness.
+
+    Exit codes: 0 healthy (warnings ignored unless ``--strict``), 1 problems
+    (or warnings with ``--strict``).
+    """
+    from iterate_harness.auth.inventory import build_provider_inventory
+
+    inventory = build_provider_inventory()
+    problems = inventory.get("problems") or []
+    summary = inventory.get("summary") or {}
+    error_count = int(summary.get("error_count") or 0)
+    warning_count = int(summary.get("warning_count") or 0)
+    failed = error_count > 0 or (strict and warning_count > 0)
+    if as_json:
+        print(
+            json.dumps(
+                {
+                    "ok": not failed,
+                    "summary": summary,
+                    "problems": problems,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    else:
+        for problem in problems:
+            severity = problem.get("severity", "warning")
+            print(
+                f"[{severity}] {problem.get('section')}/{problem.get('kind')} "
+                f"{problem.get('target')}: {problem.get('detail')}"
+            )
+            if problem.get("remedy"):
+                print(f"  remedy: {problem.get('remedy')}")
+        if failed:
+            print(
+                f"FAILED: {error_count} error(s), {warning_count} warning(s)",
+                file=sys.stderr,
+            )
+        else:
+            ignored = (
+                f", {warning_count} warning(s) ignored (use --strict to fail)"
+                if warning_count
+                else ""
+            )
+            print(
+                f"OK: active={summary.get('active_profile')} "
+                f"state={summary.get('active_state')} profiles={summary.get('profile_count')}"
+                f", no errors{ignored}"
+            )
+    raise typer.Exit(1 if failed else 0)
+
+
+@provider_app.command("export")
+def provider_export(
+    format: str = typer.Option(
+        "json", "--format", help="Export format: json|markdown (alias: md)"
+    ),
+    output: str = typer.Option(
+        "", "--output", "-o", help="Write to a file instead of stdout"
+    ),
+) -> None:
+    """Export the provider & auth inventory as JSON or Markdown (secrets omitted)."""
+    from iterate_harness.auth.inventory import (
+        build_provider_inventory,
+        provider_to_markdown,
+    )
+
+    normalized = format.strip().lower()
+    inventory = build_provider_inventory()
+    if normalized == "json":
+        text = json.dumps(inventory, ensure_ascii=False, indent=2) + "\n"
+    elif normalized in {"markdown", "md"}:
+        text = provider_to_markdown(inventory)
+    else:
+        raise typer.BadParameter("format must be json|markdown (alias: md)")
+
+    if output:
+        from iterate_harness.utils.fs import atomic_write_text
+
+        target = Path(output).expanduser()
+        atomic_write_text(target, text)
+        print(f"已写入 {target}")
+        return
+    print(text, end="" if text.endswith("\n") else "\n")
+
+
 @app.command("doctor")
 def doctor_cmd(
     project_root: str | None = typer.Option(

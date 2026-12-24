@@ -239,19 +239,9 @@ def _auth_check() -> DoctorCheck:
 
 def _auth_env_hint(auth_source: str) -> str:
     """Map an auth source onto the env var it reads (for the remedy text)."""
-    mapping = {
-        "anthropic_api_key": "ANTHROPIC_API_KEY",
-        "openai_api_key": "OPENAI_API_KEY",
-        "deepseek_api_key": "DEEPSEEK_API_KEY",
-        "dashscope_api_key": "DASHSCOPE_API_KEY",
-        "moonshot_api_key": "MOONSHOT_API_KEY",
-        "gemini_api_key": "GEMINI_API_KEY",
-        "minimax_api_key": "MINIMAX_API_KEY",
-        "zhipu_api_key": "ZHIPUAI_API_KEY",
-        "siliconflow_api_key": "SILICONFLOW_API_KEY",
-        "nvidia_api_key": "NVIDIA_API_KEY",
-    }
-    return mapping.get(auth_source, "")
+    from iterate_harness.config.settings import auth_source_env_var
+
+    return auth_source_env_var(auth_source)
 
 
 def _storage_check() -> DoctorCheck:

@@ -1455,6 +1455,124 @@ export interface SandboxPathCheckView {
   enforcement_note: string;
 }
 
+// ---- Provider & auth workbench (profiles / credentials / validation) ----
+
+export interface ProviderProblem {
+  section: string;
+  kind: string;
+  target: string;
+  severity: "error" | "warning" | "info" | string;
+  detail: string;
+  remedy: string;
+}
+
+export interface ProviderProfileRow {
+  name: string;
+  label: string;
+  origin: "builtin" | "custom" | "override" | "legacy" | "invalid" | string;
+  active: boolean;
+  valid: boolean;
+  issues: string[];
+  provider: string;
+  api_format: string;
+  auth_source: string;
+  base_url: string;
+  model: string;
+  configured_model: string;
+  default_model: string;
+  last_model: string;
+  credential_slot: string;
+  credential_namespace: string;
+  env_var: string;
+  allowed_models: string[];
+  context_window_tokens: number | null;
+  auto_compact_threshold_tokens: number | null;
+  signup_url: string;
+  configured: boolean;
+  auth_state: string;
+  credential_source: string;
+  missing_reason: string;
+  remedy: string;
+}
+
+export interface ProviderAuthSourceRow {
+  auth_source: string;
+  provider: string;
+  env_var: string;
+  configured: boolean;
+  source: string;
+  state: string;
+  active: boolean;
+}
+
+export interface ProviderCredentialsView {
+  path: string;
+  exists: boolean;
+  file_mode: string;
+  permissions_ok: boolean;
+  readable: boolean;
+  corrupted: boolean;
+  error: string;
+  legacy_plaintext: boolean;
+  providers: string[];
+  entries: { namespace: string; keys: string[] }[];
+  undecryptable: { namespace: string; key: string }[];
+  keyring_available: boolean;
+}
+
+export interface ProviderActiveView {
+  name: string;
+  label: string;
+  valid: boolean;
+  provider: string;
+  api_format: string;
+  base_url: string;
+  model: string;
+  auth_source: string;
+  configured: boolean;
+  auth_state: string;
+  credential_source: string;
+  env_var: string;
+  missing_reason: string;
+  remedy: string;
+  env_overrides: string[];
+}
+
+export interface ProviderSummary {
+  profile_count: number;
+  custom_count: number;
+  override_count: number;
+  configured_count: number;
+  missing_count: number;
+  problem_count: number;
+  error_count: number;
+  warning_count: number;
+  severity: "ok" | "warning" | "error" | string;
+  active_profile: string;
+  active_configured: boolean;
+  active_state: string;
+  active_source: string;
+  credentials_corrupted: boolean;
+  env_override_count: number;
+}
+
+export interface ProviderView {
+  project_root: string;
+  generated_at: string;
+  config_dir: string;
+  settings_path: string;
+  settings_exists: boolean;
+  credentials_path: string;
+  credentials_exists: boolean;
+  env_overrides: string[];
+  active: ProviderActiveView;
+  profiles: ProviderProfileRow[];
+  auth_sources: ProviderAuthSourceRow[];
+  credentials: ProviderCredentialsView;
+  problems: ProviderProblem[];
+  summary: ProviderSummary;
+}
+
 // ---- MCP server workbench (live probe of configured servers) ----
 
 export interface McpTool {

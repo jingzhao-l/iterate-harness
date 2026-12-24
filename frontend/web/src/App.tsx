@@ -38,6 +38,7 @@ import Personalization from "./pages/Personalization";
 import Plugins from "./pages/Plugins";
 import Appearance from "./pages/Appearance";
 import Sandbox from "./pages/Sandbox";
+import Providers from "./pages/Providers";
 
 const NAV_ITEMS = [
   { to: "/", label: "仪表盘", end: true },
@@ -66,9 +67,12 @@ const NAV_ITEMS = [
   { to: "/permissions", label: "权限", end: false },
   { to: "/defense", label: "防御守卫", end: false },
   { to: "/sandbox", label: "沙箱", end: false },
+  { to: "/providers", label: "Provider 与认证", end: false },
 ];
 
-// Single-key → route map for the "g <key>" jump shortcuts.
+// Single-key → route map for the "g <key>" jump shortcuts. All 26 letters are
+// taken by earlier pages, so the newest workbench uses "g ;" (the semicolon
+// sits next to "l"/"k" on US keyboards and does not steal an existing letter).
 const G_BUFFER_ROUTES: Record<string, string> = {
   d: "/",
   r: "/runs",
@@ -96,6 +100,7 @@ const G_BUFFER_ROUTES: Record<string, string> = {
   x: "/permissions",
   f: "/defense",
   z: "/sandbox",
+  ";": "/providers",
 };
 
 const CONN_LABELS: Record<string, string> = {
@@ -291,6 +296,7 @@ export default function App(): React.JSX.Element {
             <Route path="/permissions" element={<Permissions />} />
             <Route path="/defense" element={<Defense />} />
             <Route path="/sandbox" element={<Sandbox />} />
+            <Route path="/providers" element={<Providers />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </ErrorBoundary>

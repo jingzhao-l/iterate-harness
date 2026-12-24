@@ -2,6 +2,25 @@
 
 All notable changes to iterate-harness should be recorded in this file.
 
+## [2.37.0] - 2026-12-24
+
+**版本判断：minor。** 新增一个用户可感知能力（Provider & Auth 工作台：CLI `ih provider [status|validate|export]`、只读 WebUI 路由 `GET /api/v1/providers` 与 **Provider 与认证**页 + `g ;` 快捷键），并修复四处认证解析/提示缺陷；既有 `ih provider list|use|add|edit|remove`、设置 schema、既有 API 形状与数据格式均不动（新命令与新路由均为新增），按加法语义判为 minor。
+
+- **Provider 与认证第一次能一处看清、校验并导出。** Provider profile 与凭证是最敏感的配置面，但此前只能零散查看：`ih provider list` 只有默认值，`ih doctor` 只看一个活动凭证，想知道「当前生效的是哪个 profile、环境变量覆盖后模型/base URL 是什么、凭证来自 env 还是 keyring、为什么显示缺失、凭证文件有没有损坏或权限过宽」只能翻文件或等运行失败。新增 `auth/inventory.py`：只读合并内置/自定义/覆盖/旧版 profile 并标出来源与优先级，展示当前 profile 在环境变量覆盖后的生效模型/provider/API 格式/base URL（只回显生效的变量名，绝不回显值），逐个 profile 解析凭证来源与状态（`env` / `file` / `keyring` / `local` / `settings` / `missing` / `unreadable`）、凭证槽与命名空间，检查 `credentials.json` 是否存在、权限是否过宽、是否损坏/旧版明文/无法解密/格式错误，并把无效 `auth_source` / `api_format` / `base_url` / `allowed_models` / 上下文窗口 / 自动压缩阈值、重复 `credential_slot`、活动 profile 缺失或无效等问题按严重度排序列出，每条附可复制 remedy。`ih provider` 打印同一清单，`status [--json]` 只读，`validate [--strict] [--json]` 可作 CI 门禁（默认错误失败、`--strict` 警告也失败），`export --format json|markdown|md [--output/-o]` 导出同源报告，未知格式退出 2。`GET /api/v1/providers` 与 WebUI **Provider 与认证**页（`g ;`，26 个字母快捷键已用尽后启用的符号键）复用该模型：头部以最坏状态领起，卡片给出当前 profile/生效模型/认证状态/已配置计数/问题计数/凭证文件状态，问题优先列出并带复制修复按钮，profiles 表标出槽位、来源与凭证状态。只读面绝不创建配置目录、不写 settings/credentials、不迁移明文、不触发任何模型请求，且任何密钥值都不会出现在文本、JSON、Markdown 或 HTTP 响应中。
+- **修复：非 Anthropic/OpenAI 的 auth source 在状态里永远显示缺失。** `AuthManager.get_auth_source_statuses()` 此前只读取 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`，而 `resolve_auth` 早已支持 deepseek/dashscope/moonshot/gemini/minimax/zhipu/siliconflow/nvidia/orcarouter 等环境变量。现在它在 `config/settings.py` 共享的 `AUTH_SOURCE_ENV_VARS` / `auth_source_env_var()` 上读取全部已知来源，工作台、auth 状态与真实运行使用同一映射。
+- **修复：`ih doctor` 对 `orcarouter_api_key` 提示错误的环境变量名。** `doctor._auth_env_hint` 维护了一份落后于 `resolve_auth` 的私有映射，导致缺凭证时提示不存在的变量名。现在直接复用 `auth_source_env_var()`，OrcaRouter 缺凭证的 remedy 明确写 `ORCA_KEY`；Anthropic 扁平 `api_key` 在 auth source 状态里也如实标为 `settings` 而不是笼统的 `file`。
+- **修复：带 `credential_slot` 的 profile 被 provider 级密钥或 settings 继承掩盖成「已配置」。** `get_profile_statuses()` 此前先看 provider 级凭证/活动 `settings.api_key`，再叠加 namespace 存储，与 `resolve_auth` 的槽位优先级不一致——结果是一个槽位缺失的 profile 显示已配置，直到真实运行才失败。现在它与 `resolve_auth` 完全一致：带槽 profile 先读自己的槽，再读 auth source 环境变量，仅无槽 profile 才读显式 `settings.api_key`，最后读 profile 的命名空间存储；provider 级密钥不会再让缺失槽位变绿。
+- **文档同步。** 中英 README 增加 `ih provider status|validate|export` 示例、能力说明、**Provider 与认证**页（`g ;`）段落与目录树条目；`DESIGN-iterate-harness.md` §17.3 增 P25、§17.4 增 `auth/inventory.py` / `web/routes/providers.py` 与路由契约、文档历史增 v2.37；版本号在 `__init__.py`、`npm/package.json`、`frontend/web/package.json` 与 lock 中同步为 2.37.0。
+
+**核验（本机，2026-12-24）：**
+
+- `pytest tests/ -q` → **3903 passed, 6 skipped**（基线 3854 + 49：清单/CLI/Web 路由与 auth source、槽位、doctor 回归新增）。
+- `ruff check src tests scripts` → All checks passed；`mypy src` → Success: no issues found in 313 source files（基线 311 + 2 个新模块）。
+- 前端 `vitest run` → **29 files / 317 tests passed**（基线 28 files / 304 tests；新增 providers 辅助函数 13 条）；`tsc --noEmit` 通过；`vite build` 成功（108 modules，543.19 kB JS / 33.06 kB CSS）。
+- npm 包装器 `node --test test/*.test.js` → **89 passed**。
+- 真实 CLI 端到端（临时 `ITERATE_CONFIG_DIR` + 临时 HOME，隔离配置）：空配置 `provider status --json` 退出 0，`active=claude-api`、`auth_state=missing`、唯一问题 `active_credential_missing`（warning）；`validate` 退出 0、`validate --strict` 退出 1 并给出 `ANTHROPIC_API_KEY` remedy；`export --format markdown` 退出 0 且以 `# Provider 与认证 / Provider & Auth` 开头；隔离配置目录内没有生成任何文件，直接调用 `build_provider_inventory()` 后配置目录仍不存在。构造活动 `team-work`（非法 `api_format`、`ftp://` base URL、上下文阈值倒挂、与 `dup` 冲突的 `credential_slot=work`、活动 `settings.api_key` 与 provider 级存储密钥、`credentials.json` 权限 644）后：`active.configured=false`、`auth_state=missing`、槽位解析为 `profile:work` / missing，而普通 `openai-compatible` profile 仍看到 provider 级凭证；`validate --json` 退出 1，报告 3 errors + 3 warnings 且每条都有 remedy；`ITERATE_MODEL` 覆盖后 `env_overrides=['ITERATE_MODEL']`，文本只显示变量名；status/validate/export 文本与 JSON 中均不含两条测试密钥与 `ANTHROPIC_BASE_URL` 值。损坏 `credentials.json` 时 `validate --json` 退出 1，报告 `credentials_json` + remedy，`status --json` 标 `corrupted=true` 并给出解析错误。导出 `ORCA_KEY` 后活动 `orcarouter` 为 `configured=true` / `credential_source=env:ORCA_KEY`，`orcarouter_api_key` 状态同源为 `configured`；不导出时 `ih doctor --json` 的认证 remedy 包含 `ORCA_KEY`。
+- 真实 HTTP 端到端（`ih web serve --no-browser` + 真实 bearer token）：`GET /api/v1/providers?project_root=<repo>` → **200**，返回 `active=team-work`、`configured=false`、生效模型为 `ITERATE_MODEL` 覆盖值、`env_overrides=['ITERATE_MODEL']`、15 个 profiles / 11 个 auth sources / 7 条问题且全部带 remedy，响应不含任何测试密钥或 env base URL 值；不存在的项目根 → **404**；无 token → **401**；请求前后 `settings.json` 与 `credentials.json` 的 SHA-256 均未变化。
+
 ## [2.36.0] - 2026-12-23
 
 **版本判断：minor。** 新增一个用户可感知能力（沙箱工作台：CLI `ih sandbox [status|check|validate|export]`、只读 WebUI 路由 `GET /api/v1/sandbox` 与 `GET /api/v1/sandbox/check`、**沙箱**页与 `g z` 快捷键、`ih doctor` 沙箱检查升级），并修复两处沙箱相关缺陷；既有命令、参数、API 形状与数据格式均不动（新命令与新路由均为新增），按加法语义判为 minor。
