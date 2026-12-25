@@ -11,7 +11,7 @@ from typing import Any
 from uuid import uuid4
 
 from iterate_harness.api.usage import UsageSnapshot
-from iterate_harness.config.paths import get_sessions_dir
+from iterate_harness.config.paths import resolve_sessions_dir
 from iterate_harness.engine.messages import (
     ConversationMessage,
     ToolResultBlock,
@@ -62,13 +62,82 @@ def _persistable_tool_metadata(tool_metadata: dict[str, object] | None) -> dict[
     return payload
 
 
-def get_project_session_dir(cwd: str | Path) -> Path:
-    """Return the session directory for a project."""
+def resolve_project_session_dir(cwd: str | Path) -> Path:
+    """Return the session directory for a project **without creating it**.
+
+    Read paths (loading / listing snapshots, the sessions workbench, doctor)
+    use this resolver so inspecting a project never creates
+    ``~/.iterate-harness/data/sessions/<project>-<hash>`` as a side effect.
+    """
     path = Path(cwd).resolve()
     digest = sha1(str(path).encode("utf-8")).hexdigest()[:12]
-    session_dir = get_sessions_dir() / f"{path.name}-{digest}"
+    return resolve_sessions_dir() / f"{path.name}-{digest}"
+
+
+def get_project_session_dir(cwd: str | Path) -> Path:
+    """Return the session directory for a project, creating it if needed."""
+    session_dir = resolve_project_session_dir(cwd)
     session_dir.mkdir(parents=True, exist_ok=True)
     return session_dir
+
+
+def _text_blocks_summary(content: Any) -> str:
+    """Extract a short preview from one message's ``content`` field.
+
+    Persisted content is normally a list of blocks, but legacy/hand-edited
+    snapshots may carry a plain string, ``None``, or a dict; every shape is
+    tolerated and never iterates over string characters / dict keys.
+    """
+    if isinstance(content, str):
+        return content.strip()
+    if not isinstance(content, list):
+        return ""
+    texts = [
+        block["text"]
+        for block in content
+        if isinstance(block, dict)
+        and block.get("type") == "text"
+        and isinstance(block.get("text"), str)
+    ]
+    return " ".join(texts).strip()
+
+
+def _summary_from_messages(messages: Any) -> str:
+    """First non-empty user message preview, tolerating malformed entries."""
+    if not isinstance(messages, list):
+        return ""
+    for msg in messages:
+        if not isinstance(msg, dict) or msg.get("role") != "user":
+            continue
+        summary = _text_blocks_summary(msg.get("content"))[:80]
+        if summary:
+            return summary
+    return ""
+
+
+def _coerce_summary(data: dict[str, Any]) -> str:
+    """Stored summary when it is a string, else derive from message history."""
+    raw = data.get("summary")
+    summary = raw.strip() if isinstance(raw, str) else ""
+    if summary:
+        return summary
+    return _summary_from_messages(data.get("messages"))
+
+
+def _coerce_message_count(data: dict[str, Any]) -> int:
+    """Use the actual message list length; fall back to a valid integer count."""
+    messages = data.get("messages")
+    if isinstance(messages, list):
+        return len(messages)
+    raw = data.get("message_count")
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        return raw if raw >= 0 else 0
+    return 0
+
+
+def _coerce_model(data: dict[str, Any]) -> str:
+    raw = data.get("model")
+    return raw if isinstance(raw, str) else ""
 
 
 def save_session_snapshot(
@@ -124,21 +193,30 @@ def save_session_snapshot(
 
 
 def _sanitize_snapshot_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    """Normalize persisted messages for forward compatibility."""
+    """Normalize persisted messages for forward compatibility.
+
+    A snapshot whose ``messages`` field is present but not a list is corrupt
+    (the workbench flags it as ``session_messages_invalid``): raise ``ValueError``
+    so every loader degrades to ``None`` instead of handing a non-list to the
+    resume path.
+    """
+    if not isinstance(payload, dict):
+        raise ValueError("session snapshot root must be a JSON object")
     raw_messages = payload.get("messages", [])
-    if isinstance(raw_messages, list):
-        messages = sanitize_conversation_messages(
-            [ConversationMessage.model_validate(item) for item in raw_messages]
-        )
-        payload = dict(payload)
-        payload["messages"] = [message.model_dump(mode="json") for message in messages]
-        payload["message_count"] = len(messages)
+    if not isinstance(raw_messages, list):
+        raise ValueError("session snapshot messages must be a list")
+    messages = sanitize_conversation_messages(
+        [ConversationMessage.model_validate(item) for item in raw_messages]
+    )
+    payload = dict(payload)
+    payload["messages"] = [message.model_dump(mode="json") for message in messages]
+    payload["message_count"] = len(messages)
     return payload
 
 
 def load_session_snapshot(cwd: str | Path) -> dict[str, Any] | None:
     """Load the most recent session snapshot for the project."""
-    path = get_project_session_dir(cwd) / "latest.json"
+    path = resolve_project_session_dir(cwd) / "latest.json"
     # Avoid a exists()-then-read TOCTOU race: if the file is deleted or
     # replaced by a symlink between the check and the read we would either
     # raise FileNotFoundError or read attacker-controlled data.  Catch the
@@ -185,9 +263,32 @@ def _session_mtime(path: Path) -> float:
         return 0.0
 
 
+def _session_row_from_data(
+    data: dict[str, Any],
+    path: Path,
+    *,
+    sid: str,
+    summary_fallback: str = "",
+) -> dict[str, Any]:
+    summary = _coerce_summary(data) or summary_fallback
+    return {
+        "session_id": sid,
+        "summary": summary,
+        "message_count": _coerce_message_count(data),
+        "model": _coerce_model(data),
+        "created_at": _coerce_mtime(data.get("created_at"), _session_mtime(path)),
+    }
+
+
 def list_session_snapshots(cwd: str | Path, limit: int = 20) -> list[dict[str, Any]]:
-    """List saved sessions for the project, newest first."""
-    session_dir = get_project_session_dir(cwd)
+    """List saved sessions for the project, newest first.
+
+    Read-only: resolves the session directory without creating it and tolerates
+    every malformed field shape (``messages`` not a list, non-string summary /
+    session id, block content not a list) instead of raising ``TypeError`` /
+    ``AttributeError`` on a foreign snapshot.
+    """
+    session_dir = resolve_project_session_dir(cwd)
     sessions: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
 
@@ -199,60 +300,36 @@ def list_session_snapshots(cwd: str | Path, limit: int = 20) -> list[dict[str, A
             continue
         if not isinstance(data, dict):
             continue
-        try:
-            sid = data.get("session_id", path.stem.replace("session-", ""))
-        except (AttributeError, TypeError):
-            continue
+        fallback_id = path.stem.replace("session-", "")
+        raw_sid = data.get("session_id", fallback_id)
+        sid = raw_sid.strip() if isinstance(raw_sid, str) and raw_sid.strip() else fallback_id
         seen_ids.add(sid)
-        summary = data.get("summary", "")
-        if not summary:
-            # Extract from first user message
-            messages = data.get("messages", [])
-            if isinstance(messages, list):
-                for msg in messages:
-                    if isinstance(msg, dict) and msg.get("role") == "user":
-                        texts = [b.get("text", "") for b in msg.get("content", []) if isinstance(b, dict) and b.get("type") == "text"]
-                        summary = " ".join(texts).strip()[:80]
-                        if summary:
-                            break
-        sessions.append({
-            "session_id": sid,
-            "summary": summary,
-            "message_count": data.get("message_count", len(data.get("messages", []))),
-            "model": data.get("model", ""),
-            "created_at": _coerce_mtime(data.get("created_at"), _session_mtime(path)),
-        })
+        sessions.append(_session_row_from_data(data, path, sid=sid))
         if len(sessions) >= limit:
             break
 
     # Also include latest.json if it has no corresponding session file
     latest_path = session_dir / "latest.json"
-    if latest_path.exists() and len(sessions) < limit:
+    if len(sessions) < limit:
+        latest_data: Any = None
         try:
-            data = json.loads(latest_path.read_text(encoding="utf-8"))
-            if not isinstance(data, dict):
-                return sessions[:limit]
-            sid = data.get("session_id", "latest")
-            if sid not in seen_ids:
-                summary = data.get("summary", "")
-                if not summary:
-                    messages = data.get("messages", [])
-                    if isinstance(messages, list):
-                        for msg in messages:
-                            if isinstance(msg, dict) and msg.get("role") == "user":
-                                texts = [b.get("text", "") for b in msg.get("content", []) if isinstance(b, dict) and b.get("type") == "text"]
-                                summary = " ".join(texts).strip()[:80]
-                                if summary:
-                                    break
-                sessions.append({
-                    "session_id": sid,
-                    "summary": summary or "(latest session)",
-                    "message_count": data.get("message_count", len(data.get("messages", []))),
-                    "model": data.get("model", ""),
-                    "created_at": _coerce_mtime(data.get("created_at"), _session_mtime(latest_path)),
-                })
+            latest_data = json.loads(latest_path.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError, UnicodeDecodeError) as exc:
             log.debug("Skipping unreadable latest session file %s: %s", latest_path, exc)
+        except (AttributeError, TypeError, ValueError) as exc:
+            log.debug("Skipping malformed latest session file %s: %s", latest_path, exc)
+        if isinstance(latest_data, dict):
+            raw_sid = latest_data.get("session_id", "latest")
+            sid = raw_sid.strip() if isinstance(raw_sid, str) and raw_sid.strip() else "latest"
+            if sid not in seen_ids:
+                sessions.append(
+                    _session_row_from_data(
+                        latest_data,
+                        latest_path,
+                        sid=sid,
+                        summary_fallback="(latest session)",
+                    )
+                )
 
     # Sort by created_at descending
     sessions.sort(key=lambda s: s.get("created_at", 0), reverse=True)
@@ -265,7 +342,7 @@ def load_session_by_id(cwd: str | Path, session_id: str) -> dict[str, Any] | Non
     if not _re.fullmatch(r"[a-zA-Z0-9_\-]+", session_id):
         log.warning("Invalid session_id format: %r", session_id)
         return None
-    session_dir = get_project_session_dir(cwd)
+    session_dir = resolve_project_session_dir(cwd)
     # Try named session first — read directly; handle the race at the
     # read boundary rather than checking exists() first.
     path = session_dir / f"session-{session_id}.json"

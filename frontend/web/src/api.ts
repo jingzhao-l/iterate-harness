@@ -36,6 +36,8 @@ import type {
   PreflightQuery,
   PreflightResponse,
   ProviderView,
+  SessionDetailView,
+  SessionsView,
   ReportGenerateKind,
   ReportGenerateResult,
   ReportPreview,
@@ -1040,6 +1042,31 @@ export const api = {
   // Provider & auth workbench (read-only; secrets are never returned).
   providers: (projectRoot?: string): Promise<ProviderView> =>
     request<ProviderView>(`/providers${buildQuery(projectRoot)}`),
+
+  // Sessions & recovery workbench. Reads never create directories; removal
+  // is audited server-side and requires confirm=true (added here).
+  sessions: (projectRoot?: string): Promise<SessionsView> =>
+    request<SessionsView>(`/sessions${buildQuery(projectRoot)}`),
+
+  sessionDetail: (
+    sessionId: string,
+    projectRoot?: string,
+  ): Promise<SessionDetailView> =>
+    request<SessionDetailView>(
+      `/sessions/detail${buildQuery(projectRoot, { session_id: sessionId })}`,
+    ),
+
+  removeSession: (
+    sessionId: string,
+    projectRoot?: string,
+  ): Promise<OperationResult> =>
+    request<OperationResult>(
+      `/sessions${buildQuery(projectRoot, {
+        session_id: sessionId,
+        confirm: "true",
+      })}`,
+      { method: "DELETE" },
+    ),
 };
 
 

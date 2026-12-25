@@ -33,8 +33,8 @@ def test_report_shape_and_ordering(tmp_path: Path) -> None:
     """Failures and warnings sort before oks; every check is well-formed."""
     report = run_doctor(tmp_path)
     ids = _check_ids(report)
-    # 16 checks, no duplicates, ordered failures→warnings→ok.
-    assert len(ids) == len(set(ids)) == 16
+    # 17 checks, no duplicates, ordered failures→warnings→ok.
+    assert len(ids) == len(set(ids)) == 17
     statuses = [check.status for check in report.checks]
     first_warn = statuses.index(WARN) if WARN in statuses else len(statuses)
     first_ok = statuses.index(OK) if OK in statuses else len(statuses)
@@ -63,6 +63,7 @@ def test_report_shape_and_ordering(tmp_path: Path) -> None:
             "skills",
             "plugins",
             "appearance",
+            "sessions",
         }
 
 
@@ -74,7 +75,7 @@ def test_json_roundtrip(tmp_path: Path) -> None:
     decoded = json.loads(encoded)
     assert decoded["project_root"] == str(tmp_path.resolve())
     assert decoded["has_failures"] == report.has_failures
-    assert len(decoded["checks"]) == 16
+    assert len(decoded["checks"]) == 17
     assert decoded["summary"]["ok"] == sum(
         1 for c in report.checks if c.status == OK
     )
@@ -294,7 +295,7 @@ def test_route_returns_report(client: TestClient, tmp_path: Path) -> None:
     payload = response.json()
     assert payload["project_root"] == str(tmp_path.resolve())
     assert isinstance(payload["ok"], bool)
-    assert len(payload["checks"]) == 16
+    assert len(payload["checks"]) == 17
     for check in payload["checks"]:
         assert set(check) >= {"id", "title", "status", "detail", "remedy"}
 
@@ -342,7 +343,7 @@ def test_cli_doctor_json_roundtrip(tmp_path: Path) -> None:
         app, ["doctor", "--project-root", str(tmp_path), "--json"]
     )
     payload = json.loads(result.output)
-    assert len(payload["checks"]) == 16
+    assert len(payload["checks"]) == 17
     assert payload["project_root"] == str(tmp_path.resolve())
     expected_exit = 1 if payload["has_failures"] else 0
     assert result.exit_code == expected_exit, result.output
@@ -451,3 +452,40 @@ def test_defense_guard_check_warns_when_disabled(tmp_path: Path) -> None:
     assert check.status == WARN
     assert "守卫未运行" in check.detail
     assert check.remedy
+
+
+def test_sessions_check_is_green_on_empty_project_and_read_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data_dir = tmp_path / "data"
+    monkeypatch.setenv("ITERATE_DATA_DIR", str(data_dir))
+    project = tmp_path / "repo"
+    project.mkdir()
+
+    report = run_doctor(project)
+    check = next(c for c in report.checks if c.id == "sessions")
+    assert check.status == OK
+    assert "0 个会话" in check.detail
+    # Other doctor checks may touch the data root, but the sessions check
+    # itself must not materialise sessions/ or the project's .iterate/.
+    assert not (data_dir / "sessions").exists()
+    assert not (project / ".iterate").exists()
+
+
+def test_sessions_check_warns_on_corrupt_snapshot_with_remedy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ITERATE_DATA_DIR", str(tmp_path / "data"))
+    project = tmp_path / "repo"
+    project.mkdir()
+    from iterate_harness.services.session_storage import get_project_session_dir
+
+    target_dir = get_project_session_dir(project)
+    (target_dir / "session-broken.json").write_text("{not json", encoding="utf-8")
+
+    report = run_doctor(project)
+    check = next(c for c in report.checks if c.id == "sessions")
+    assert check.status == WARN
+    assert "1 个问题" in check.detail
+    assert "session_json" in check.detail
+    assert "ih sessions validate" in check.remedy

@@ -52,6 +52,19 @@ def get_config_file_path() -> Path:
     return get_config_dir() / _CONFIG_FILE_NAME
 
 
+def resolve_data_dir() -> Path:
+    """Return the data directory path **without creating it**.
+
+    Counterpart of :func:`resolve_config_dir` for read-only inspectors (the
+    sessions & recovery workbench, doctor): answering "where would sessions
+    live?" must not create ``~/.iterate-harness/data`` as a side effect.
+    """
+    env_dir = os.environ.get("ITERATE_DATA_DIR")
+    if env_dir:
+        return Path(env_dir)
+    return resolve_config_dir() / "data"
+
+
 def get_data_dir() -> Path:
     """Return the data directory for caches, history, etc.
 
@@ -59,12 +72,7 @@ def get_data_dir() -> Path:
     1. ITERATE_DATA_DIR environment variable
     2. ~/.iterate-harness/data/
     """
-    env_dir = os.environ.get("ITERATE_DATA_DIR")
-    if env_dir:
-        data_dir = Path(env_dir)
-    else:
-        data_dir = get_config_dir() / "data"
-
+    data_dir = resolve_data_dir()
     data_dir.mkdir(parents=True, exist_ok=True)
     return data_dir
 
@@ -86,9 +94,19 @@ def get_logs_dir() -> Path:
     return logs_dir
 
 
+def resolve_sessions_dir() -> Path:
+    """Return the session storage directory path **without creating it**.
+
+    Read-only session inspectors must pass through here (through
+    :func:`resolve_data_dir`, which never calls :func:`get_config_dir`); the
+    writable :func:`get_sessions_dir` still creates the directory on demand.
+    """
+    return resolve_data_dir() / "sessions"
+
+
 def get_sessions_dir() -> Path:
     """Return the session storage directory."""
-    sessions_dir = get_data_dir() / "sessions"
+    sessions_dir = resolve_sessions_dir()
     sessions_dir.mkdir(parents=True, exist_ok=True)
     return sessions_dir
 

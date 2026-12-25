@@ -1573,6 +1573,134 @@ export interface ProviderView {
   summary: ProviderSummary;
 }
 
+// ---- Sessions & recovery workbench (snapshots / checkpoint / resume) ----
+
+export interface SessionProblem {
+  section: string;
+  kind: string;
+  target: string;
+  severity: "error" | "warning" | "info" | string;
+  detail: string;
+  remedy: string;
+}
+
+export interface SessionIterateState {
+  present: boolean;
+  round: number | null;
+  mode: string;
+  phase: string;
+  total_findings: number | null;
+  converged: boolean | null;
+  keys: string[];
+}
+
+export interface SessionRow {
+  session_id: string;
+  declared_session_id: string;
+  file: string;
+  file_name: string;
+  source: "session" | "latest" | string;
+  summary: string;
+  model: string;
+  created_at: string;
+  created_at_epoch: number;
+  message_count: number;
+  size_bytes: number;
+  is_latest: boolean;
+  resumable: boolean;
+  has_tool_metadata: boolean;
+  has_iterate_state: boolean;
+  iterate_state: SessionIterateState;
+  issues: string[];
+  corrupt: boolean;
+}
+
+export interface SessionCheckpointView {
+  path: string;
+  exists: boolean;
+  valid: boolean;
+  error: string;
+  round: number | null;
+  mode: string;
+  converged: boolean | null;
+  total_findings: number | null;
+  timestamp: number | null;
+  timestamp_iso: string;
+}
+
+export interface SessionResumeView {
+  available: boolean;
+  mode: "checkpoint" | "session" | "none" | string;
+  session_id: string;
+  run_command: string;
+  session_command: string;
+  latest_session_command: string;
+  interrupted: boolean;
+  run_available: boolean;
+}
+
+export interface SessionsSummary {
+  session_count: number;
+  resumable_count: number;
+  corrupt_count: number;
+  total_messages: number;
+  latest_session_id: string;
+  checkpoint_exists: boolean;
+  checkpoint_valid: boolean;
+  interrupted: boolean;
+  problem_count: number;
+  error_count: number;
+  warning_count: number;
+  severity: "ok" | "warning" | "error" | string;
+}
+
+export interface SessionsView {
+  project_root: string;
+  generated_at: string;
+  sessions_dir: string;
+  sessions_dir_exists: boolean;
+  sessions: SessionRow[];
+  checkpoint: SessionCheckpointView;
+  last_run: Record<string, unknown> | null;
+  resume: SessionResumeView;
+  problems: SessionProblem[];
+  summary: SessionsSummary;
+}
+
+export interface SessionMessagePreview {
+  role: string;
+  preview: string;
+  text_chars: number;
+  tool_calls: string[];
+  tool_results: number;
+  images: number;
+}
+
+export interface SessionDetailView {
+  project_root: string;
+  session_id: string;
+  summary: string;
+  model: string;
+  cwd: string;
+  created_at: string;
+  created_at_epoch: number;
+  message_count: number;
+  roles: Record<string, number>;
+  tool_call_count: number;
+  tool_result_count: number;
+  image_count: number;
+  text_chars: number;
+  system_prompt_chars: number;
+  usage: Record<string, unknown>;
+  tool_metadata_keys: string[];
+  iterate_state: SessionIterateState;
+  resumable: boolean;
+  resume_command: string;
+  show_command: string;
+  preview_truncated: boolean;
+  messages: SessionMessagePreview[];
+}
+
 // ---- MCP server workbench (live probe of configured servers) ----
 
 export interface McpTool {

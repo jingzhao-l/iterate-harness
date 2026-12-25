@@ -1504,6 +1504,121 @@ class ProviderView(BaseModel):
     summary: dict[str, Any] = Field(default_factory=dict)
 
 
+class SessionProblem(BaseModel):
+    """A session/checkpoint integrity problem with a copyable remedy."""
+
+    section: str
+    kind: str
+    target: str = ""
+    severity: str = "warning"
+    detail: str
+    remedy: str = ""
+
+
+class SessionRow(BaseModel):
+    """One saved session snapshot plus resumability and issue flags."""
+
+    session_id: str
+    declared_session_id: str = ""
+    file: str
+    file_name: str
+    source: str = "session"
+    summary: str = ""
+    model: str = ""
+    created_at: str = ""
+    created_at_epoch: float = 0.0
+    message_count: int = 0
+    size_bytes: int = 0
+    is_latest: bool = False
+    resumable: bool = False
+    has_tool_metadata: bool = False
+    has_iterate_state: bool = False
+    iterate_state: dict[str, Any] = Field(default_factory=dict)
+    issues: list[str] = Field(default_factory=list)
+    corrupt: bool = False
+
+
+class SessionCheckpointView(BaseModel):
+    """Iterate-loop checkpoint state (``.iterate/checkpoint.json``)."""
+
+    path: str
+    exists: bool = False
+    valid: bool = False
+    error: str = ""
+    round: int | None = None
+    mode: str = ""
+    converged: bool | None = None
+    total_findings: int | None = None
+    timestamp: float | None = None
+    timestamp_iso: str = ""
+
+
+class SessionResumeView(BaseModel):
+    """Which resume path is available and the exact commands to run."""
+
+    available: bool = False
+    mode: str = "none"
+    session_id: str = ""
+    run_command: str = "ih iterate resume --run"
+    session_command: str = ""
+    latest_session_command: str = "ih iterate resume"
+    interrupted: bool = False
+    run_available: bool = False
+
+
+class SessionsView(BaseModel):
+    """Read-only sessions & recovery workbench inventory (design §17.3 P26)."""
+
+    project_root: str
+    generated_at: str
+    sessions_dir: str
+    sessions_dir_exists: bool = False
+    sessions: list[SessionRow] = Field(default_factory=list)
+    checkpoint: SessionCheckpointView
+    last_run: dict[str, Any] | None = None
+    resume: SessionResumeView
+    problems: list[SessionProblem] = Field(default_factory=list)
+    summary: dict[str, Any] = Field(default_factory=dict)
+
+
+class SessionMessagePreview(BaseModel):
+    """Sanitized preview row of one conversation message."""
+
+    role: str = "unknown"
+    preview: str = ""
+    text_chars: int = 0
+    tool_calls: list[str] = Field(default_factory=list)
+    tool_results: int = 0
+    images: int = 0
+
+
+class SessionDetailView(BaseModel):
+    """One session snapshot in detail (``ih sessions show`` / WebUI panel)."""
+
+    project_root: str
+    session_id: str
+    summary: str = ""
+    model: str = ""
+    cwd: str = ""
+    created_at: str = ""
+    created_at_epoch: float = 0.0
+    message_count: int = 0
+    roles: dict[str, int] = Field(default_factory=dict)
+    tool_call_count: int = 0
+    tool_result_count: int = 0
+    image_count: int = 0
+    text_chars: int = 0
+    system_prompt_chars: int = 0
+    usage: dict[str, Any] = Field(default_factory=dict)
+    tool_metadata_keys: list[str] = Field(default_factory=list)
+    iterate_state: dict[str, Any] = Field(default_factory=dict)
+    resumable: bool = False
+    resume_command: str = ""
+    show_command: str = ""
+    preview_truncated: bool = False
+    messages: list[SessionMessagePreview] = Field(default_factory=list)
+
+
 class McpToolRow(BaseModel):
     """One tool exposed by a probed MCP server (design §17.3 P21)."""
 
@@ -1719,6 +1834,13 @@ __all__ = [
     "ProviderProblem",
     "ProviderProfileRow",
     "ProviderView",
+    "SessionCheckpointView",
+    "SessionDetailView",
+    "SessionMessagePreview",
+    "SessionProblem",
+    "SessionResumeView",
+    "SessionRow",
+    "SessionsView",
     "OperationResult",
     "PersonalizationFact",
     "PersonalizationProblem",

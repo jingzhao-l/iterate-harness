@@ -37,6 +37,16 @@ CHECKPOINT_DIR = ".iterate"
 CHECKPOINT_FILE = "checkpoint.json"
 
 
+def resolve_checkpoint_path(project_root: str | Path) -> Path:
+    """Resolve the checkpoint file path **without creating** ``.iterate``.
+
+    Read-only inspectors (the sessions workbench, doctor, WebUI checkpoint
+    view) must be able to locate the checkpoint without materialising a
+    ``.iterate/`` directory in a project that was merely inspected.
+    """
+    return Path(project_root) / CHECKPOINT_DIR / CHECKPOINT_FILE
+
+
 def checkpoint_path(project_root: str | Path) -> Path:
     """Resolve the checkpoint file path, creating the directory if needed."""
     directory = Path(project_root) / CHECKPOINT_DIR
@@ -100,17 +110,21 @@ def save_checkpoint(
 
 
 def load_checkpoint(project_root: str | Path) -> dict[str, Any] | None:
-    """Load the last checkpoint, or ``None`` when missing / malformed."""
-    path = Path(project_root) / CHECKPOINT_DIR / CHECKPOINT_FILE
-    if not path.exists():
-        return None
+    """Load the last checkpoint, or ``None`` when missing / malformed.
+
+    Reads directly instead of an ``exists()``-then-read race, treats any
+    non-regular entry (directory, FIFO, dangling symlink) as missing, and
+    catches ``UnicodeDecodeError`` so a checkpoint truncated mid-multibyte
+    sequence cannot crash ``summarize_last_run`` / ``/iterate resume``.
+    """
+    path = resolve_checkpoint_path(project_root)
     try:
         content = path.read_text(encoding="utf-8")
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return None
     try:
         parsed = json.loads(content)
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, ValueError):
         return None
     if not isinstance(parsed, dict):
         return None
@@ -130,6 +144,7 @@ def clear_checkpoint(project_root: str | Path) -> None:
 __all__ = [
     "CHECKPOINT_DIR",
     "CHECKPOINT_FILE",
+    "resolve_checkpoint_path",
     "checkpoint_path",
     "save_checkpoint",
     "load_checkpoint",

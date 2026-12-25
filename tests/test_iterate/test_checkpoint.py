@@ -118,3 +118,45 @@ def test_save_checkpoint_returns_none_when_write_fails(tmp_path: Path, monkeypat
         mode="dry-run",
     )
     assert ckpt is None
+
+def test_resolve_checkpoint_path_does_not_create_iterate_dir(tmp_path: Path):
+    from iterate_harness.iterate.checkpoint import resolve_checkpoint_path
+
+    path = resolve_checkpoint_path(tmp_path)
+    assert path == tmp_path / ".iterate" / "checkpoint.json"
+    assert not (tmp_path / ".iterate").exists()
+
+
+def test_load_checkpoint_tolerates_non_utf8_directory_and_non_object(tmp_path: Path):
+    target = tmp_path / ".iterate" / "checkpoint.json"
+    target.parent.mkdir(parents=True)
+
+    # Truncated multibyte UTF-8 sequence: used to raise UnicodeDecodeError.
+    target.write_bytes(b'{"round": 1, "mode": "\xe4\xb8')
+    assert load_checkpoint(tmp_path) is None
+
+    # A JSON array / scalar is not a checkpoint object.
+    target.write_text("[1, 2, 3]", encoding="utf-8")
+    assert load_checkpoint(tmp_path) is None
+    target.write_text("null", encoding="utf-8")
+    assert load_checkpoint(tmp_path) is None
+
+    # A directory at the checkpoint path is treated as missing, not raised.
+    target.unlink()
+    target.mkdir()
+    try:
+        assert load_checkpoint(tmp_path) is None
+    finally:
+        target.rmdir()
+
+
+def test_summarize_last_run_survives_non_utf8_checkpoint(tmp_path: Path):
+    from iterate_harness.iterate.last_state import summarize_last_run
+
+    log_dir = tmp_path / ".iterate"
+    log_dir.mkdir(parents=True)
+    (log_dir / "checkpoint.json").write_bytes(b"\xff\xfe not utf8")
+    entry = {"timestamp": "t0", "round": 1, "type": "review_result", "data": {"findings": []}}
+    (log_dir / "decision-log.jsonl").write_text(json.dumps(entry) + "\n", encoding="utf-8")
+    # Must not raise; a corrupt checkpoint simply contributes no state.
+    summarize_last_run(str(tmp_path))

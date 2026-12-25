@@ -185,3 +185,86 @@ def test_load_session_by_id_returns_none_for_missing_session(tmp_path: Path, mon
     project.mkdir()
     assert load_session_by_id(project, "nonexistent") is None
     assert load_session_by_id(project, "latest") is None
+
+
+def test_read_only_session_loaders_do_not_create_data_dirs(tmp_path: Path, monkeypatch):
+    """Inspecting sessions must not materialise ITERATE_DATA_DIR / sessions."""
+    data_dir = tmp_path / "never-created"
+    monkeypatch.setenv("ITERATE_DATA_DIR", str(data_dir))
+    project = tmp_path / "repo"
+    project.mkdir()
+
+    assert list_session_snapshots(project, limit=10) == []
+    assert load_session_snapshot(project) is None
+    assert load_session_by_id(project, "missing") is None
+    assert load_session_by_id(project, "latest") is None
+    assert not data_dir.exists()
+
+
+def test_list_session_snapshots_tolerates_malformed_field_shapes(tmp_path: Path, monkeypatch):
+    """Foreign/corrupt snapshots with non-list messages, non-string summary/model/id
+    and non-numeric message_count/created_at must never raise."""
+    monkeypatch.setenv("ITERATE_DATA_DIR", str(tmp_path / "data"))
+    project = tmp_path / "repo"
+    project.mkdir()
+    target_dir = get_project_session_dir(project)
+
+    foreign = {
+        "session_id": 456,
+        "messages": "oops-not-a-list",
+        "summary": 123,
+        "model": ["not", "a", "string"],
+        "message_count": "lots",
+        "created_at": {"bad": True},
+    }
+    (target_dir / "session-foreign.json").write_text(json.dumps(foreign), encoding="utf-8")
+
+    string_content = {
+        "session_id": "plain",
+        "messages": [{"role": "user", "content": "plain string content"}],
+        "summary": None,
+        "model": None,
+        "message_count": -4,
+        "created_at": "not-a-timestamp",
+    }
+    (target_dir / "session-plain.json").write_text(
+        json.dumps(string_content), encoding="utf-8"
+    )
+
+    sessions = list_session_snapshots(project, limit=10)
+    by_id = {row["session_id"]: row for row in sessions}
+    assert set(by_id) == {"foreign", "plain"}
+    assert by_id["foreign"]["summary"] == ""
+    assert by_id["foreign"]["message_count"] == 0
+    assert by_id["foreign"]["model"] == ""
+    assert by_id["plain"]["summary"] == "plain string content"
+    assert by_id["plain"]["message_count"] == 1
+    assert isinstance(by_id["plain"]["created_at"], float)
+    # String content is malformed for ConversationMessage: listing tolerates
+    # it (and derives the summary), but loading it for resume returns None
+    # instead of raising a validation error.
+    assert load_session_by_id(project, "plain") is None
+
+
+def test_loaders_reject_non_list_messages(tmp_path: Path, monkeypatch):
+    """A payload whose messages field is not a list is corrupt: both latest and
+    by-id loaders return None instead of handing a non-list to the resume path."""
+    monkeypatch.setenv("ITERATE_DATA_DIR", str(tmp_path / "data"))
+    project = tmp_path / "repo"
+    project.mkdir()
+    target_dir = get_project_session_dir(project)
+    payload = {
+        "session_id": "broken",
+        "model": "claude-test",
+        "messages": "not-a-list",
+        "summary": "broken",
+    }
+    raw = json.dumps(payload)
+    (target_dir / "session-broken.json").write_text(raw, encoding="utf-8")
+    (target_dir / "latest.json").write_text(raw, encoding="utf-8")
+
+    assert load_session_by_id(project, "broken") is None
+    assert load_session_snapshot(project) is None
+    sessions = list_session_snapshots(project, limit=10)
+    assert [row["session_id"] for row in sessions] == ["broken"]
+    assert sessions[0]["message_count"] == 0

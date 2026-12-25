@@ -795,6 +795,56 @@ def _appearance_check() -> DoctorCheck:
     return _check("appearance", "外观与输入", OK, detail=detail)
 
 
+def _sessions_check(project_root: Path) -> DoctorCheck:
+    """Session-snapshot & checkpoint integrity (the ``sessions`` workbench).
+
+    A corrupt ``latest.json``, a malformed snapshot or an unreadable
+    checkpoint used to be swallowed silently by the loader: a resume simply
+    behaved as if no session existed. Doctor reports the same problems
+    ``ih sessions validate`` lists, read-only (never creates the sessions
+    directory or ``.iterate``).
+    """
+    try:
+        from iterate_harness.sessions.inventory import build_sessions_inventory
+
+        inventory = build_sessions_inventory(project_root)
+    except Exception as exc:  # noqa: BLE001 - doctor must never raise
+        return _check(
+            "sessions",
+            "会话与恢复",
+            WARN,
+            detail=f"会话清单加载失败：{type(exc).__name__}: {exc}",
+            remedy="运行 `ih sessions validate` 查看具体问题；修复后重跑 `ih doctor`",
+        )
+    summary = inventory.get("summary") or {}
+    problems = inventory.get("problems") or []
+    detail = (
+        f"{int(summary.get('session_count') or 0)} 个会话"
+        f"（{int(summary.get('resumable_count') or 0)} 个可恢复"
+        f"{'，' + str(int(summary.get('corrupt_count') or 0)) + ' 个损坏' if summary.get('corrupt_count') else ''}）"
+    )
+    checkpoint = inventory.get("checkpoint") or {}
+    if checkpoint.get("exists"):
+        detail += " · checkpoint " + ("有效" if checkpoint.get("valid") else "无效")
+    if summary.get("interrupted"):
+        detail += " · 上次 iterate 运行被中断"
+    if problems:
+        first = problems[0]
+        return _check(
+            "sessions",
+            "会话与恢复",
+            WARN,
+            detail=(
+                f"{len(problems)} 个问题 — "
+                f"{first.get('section')}/{first.get('kind')}: "
+                f"{first.get('detail', '')}".strip()
+            ),
+            remedy=f"{first.get('remedy', '运行 `ih sessions validate` 查看')} "
+            "（完整列表：`ih sessions validate`）",
+        )
+    return _check("sessions", "会话与恢复", OK, detail=detail)
+
+
 # ---------------------------------------------------------------------------
 # Orchestration
 # ---------------------------------------------------------------------------
@@ -824,6 +874,7 @@ def run_doctor(
         _sandbox_check(),
         _hook_check(root),
         _appearance_check(),
+        _sessions_check(root),
     ]
     # Failures and warnings first so a broken environment is visible at the
     # top of a long terminal report instead of after a wall of green lines.

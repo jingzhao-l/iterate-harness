@@ -772,9 +772,19 @@ sandbox_app = typer.Typer(
     invoke_without_command=True,
     no_args_is_help=False,
 )
+sessions_app = typer.Typer(
+    name="sessions",
+    help=(
+        "Inspect saved session snapshots and recovery checkpoints "
+        "(list/show/validate/export/remove)"
+    ),
+    invoke_without_command=True,
+    no_args_is_help=False,
+)
 
 app.add_typer(auth_app)
 app.add_typer(provider_app)
+app.add_typer(sessions_app)
 app.add_typer(iterate_app)
 iterate_app.add_typer(triage_app)
 iterate_app.add_typer(control_app)
@@ -4904,6 +4914,262 @@ def provider_export(
         print(f"已写入 {target}")
         return
     print(text, end="" if text.endswith("\n") else "\n")
+
+
+# ---- sessions & recovery workbench (design §17.3 P26) ----
+
+
+def _sessions_root(project_root: str | None) -> Path:
+    """Resolve the project root for ``ih sessions`` commands."""
+    raw = _typer_str(project_root).strip()
+    return Path(raw).expanduser().resolve() if raw else Path.cwd()
+
+
+def _render_sessions_list(
+    project_root: str | None, *, limit: int = 20, as_json: bool = False
+) -> None:
+    from iterate_harness.sessions.inventory import (
+        build_sessions_inventory,
+        render_sessions_inventory,
+    )
+
+    root = _sessions_root(project_root)
+    inventory = build_sessions_inventory(root)
+    if as_json:
+        payload = dict(inventory)
+        payload["sessions"] = inventory["sessions"][:limit]
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return
+    print(render_sessions_inventory(inventory, limit=limit))
+
+
+@sessions_app.callback(invoke_without_command=True)
+def sessions_root_cmd(
+    ctx: typer.Context,
+    limit: int = typer.Option(20, "--limit", min=1, max=100, help="Max sessions to show"),
+    as_json: bool = typer.Option(False, "--json", help="Emit the inventory as JSON"),
+    project_root: str | None = typer.Option(
+        None,
+        "--project-root",
+        help="Project root to inspect (defaults to the current directory)",
+    ),
+) -> None:
+    """Inspect saved sessions, checkpoints and resume entry points.
+
+    Bare ``ih sessions`` lists session snapshots, checkpoint validity, the
+    available resume commands and every integrity problem with a copyable
+    remedy. Read-only: never creates the sessions directory or ``.iterate``.
+
+    Examples:
+        ih sessions
+        ih sessions list --limit 10 --json
+        ih sessions show <session-id>
+        ih sessions validate --strict
+        ih sessions export --format markdown
+        ih sessions remove <session-id> --yes
+    """
+    if ctx.invoked_subcommand is not None:
+        return
+    _render_sessions_list(project_root, limit=limit, as_json=as_json)
+
+
+@sessions_app.command("list")
+def sessions_list_cmd(
+    limit: int = typer.Option(20, "--limit", min=1, max=100, help="Max sessions to show"),
+    as_json: bool = typer.Option(False, "--json", help="Emit the inventory as JSON"),
+    project_root: str | None = typer.Option(
+        None, "--project-root", help="Project root to inspect (default: current directory)"
+    ),
+) -> None:
+    """List saved session snapshots for the project (read-only)."""
+    _render_sessions_list(project_root, limit=limit, as_json=as_json)
+
+
+@sessions_app.command("show")
+def sessions_show_cmd(
+    session_id: str = typer.Argument(..., help="Session id (or `latest`)"),
+    as_json: bool = typer.Option(False, "--json", help="Emit the detail as JSON"),
+    project_root: str | None = typer.Option(
+        None, "--project-root", help="Project root to inspect (default: current directory)"
+    ),
+) -> None:
+    """Show one saved session in detail (roles, tools, preview, resume command)."""
+    from iterate_harness.services.session_storage import load_session_by_id
+    from iterate_harness.sessions.inventory import (
+        build_session_detail,
+        build_sessions_inventory,
+        render_session_detail,
+    )
+
+    root = _sessions_root(project_root)
+    sid = _typer_str(session_id).strip()
+    snapshot = load_session_by_id(str(root), sid) if sid else None
+    if snapshot is None:
+        inventory = build_sessions_inventory(root)
+        ids = [
+            str(row.get("session_id") or "")
+            for row in inventory.get("sessions") or []
+            if row.get("session_id")
+        ]
+        print(f"Session not found: {sid}", file=sys.stderr)
+        if ids:
+            print("Available sessions: " + ", ".join(ids[:8]) + (" …" if len(ids) > 8 else ""), file=sys.stderr)
+        else:
+            print("No saved sessions found for this project (`ih sessions list`).", file=sys.stderr)
+        raise typer.Exit(1)
+    detail = build_session_detail(snapshot, session_id=sid)
+    if as_json:
+        print(
+            json.dumps(
+                {"project_root": str(root), **detail}, ensure_ascii=False, indent=2
+            )
+        )
+        return
+    print(render_session_detail(detail))
+
+
+@sessions_app.command("validate")
+def sessions_validate_cmd(
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Treat warnings (id/filename mismatch, stale latest pointer, invalid checkpoint fields) as failures too",
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Emit the findings as JSON"),
+    project_root: str | None = typer.Option(
+        None, "--project-root", help="Project root to inspect (default: current directory)"
+    ),
+) -> None:
+    """Validate session snapshots and the iterate checkpoint.
+
+    Exit codes: 0 healthy (warnings ignored unless ``--strict``), 1 problems
+    (or warnings with ``--strict``).
+    """
+    from iterate_harness.sessions.inventory import build_sessions_inventory
+
+    root = _sessions_root(project_root)
+    inventory = build_sessions_inventory(root)
+    problems = inventory.get("problems") or []
+    summary = inventory.get("summary") or {}
+    error_count = int(summary.get("error_count") or 0)
+    warning_count = int(summary.get("warning_count") or 0)
+    failed = error_count > 0 or (strict and warning_count > 0)
+    if as_json:
+        print(
+            json.dumps(
+                {
+                    "ok": not failed,
+                    "project_root": str(root),
+                    "summary": summary,
+                    "problems": problems,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    else:
+        for problem in problems:
+            severity = problem.get("severity", "warning")
+            print(
+                f"[{severity}] {problem.get('section')}/{problem.get('kind')} "
+                f"{problem.get('target')}: {problem.get('detail')}"
+            )
+            if problem.get("remedy"):
+                print(f"  remedy: {problem.get('remedy')}")
+        if failed:
+            print(
+                f"FAILED: {error_count} error(s), {warning_count} warning(s)",
+                file=sys.stderr,
+            )
+        else:
+            ignored = (
+                f", {warning_count} warning(s) ignored (use --strict to fail)"
+                if warning_count
+                else ""
+            )
+            print(
+                f"OK: sessions={summary.get('session_count')} "
+                f"resumable={summary.get('resumable_count')} "
+                f"corrupt={summary.get('corrupt_count')} "
+                f"checkpoint_valid={summary.get('checkpoint_valid')}, no errors{ignored}"
+            )
+    raise typer.Exit(1 if failed else 0)
+
+
+@sessions_app.command("export")
+def sessions_export_cmd(
+    format: str = typer.Option(
+        "json", "--format", help="Export format: json|markdown (alias: md)"
+    ),
+    output: str = typer.Option(
+        "", "--output", "-o", help="Write to a file instead of stdout"
+    ),
+    project_root: str | None = typer.Option(
+        None, "--project-root", help="Project root to inspect (default: current directory)"
+    ),
+) -> None:
+    """Export the sessions & recovery inventory as JSON or Markdown."""
+    from iterate_harness.sessions.inventory import (
+        build_sessions_inventory,
+        sessions_to_markdown,
+    )
+
+    normalized = _typer_str(format).strip().lower()
+    root = _sessions_root(project_root)
+    inventory = build_sessions_inventory(root)
+    if normalized == "json":
+        text = json.dumps(inventory, ensure_ascii=False, indent=2) + "\n"
+    elif normalized in {"markdown", "md"}:
+        text = sessions_to_markdown(inventory)
+    else:
+        raise typer.BadParameter("format must be json|markdown (alias: md)")
+
+    output_path = _typer_str(output).strip()
+    if output_path:
+        from iterate_harness.utils.fs import atomic_write_text
+
+        target = Path(output_path).expanduser()
+        atomic_write_text(target, text)
+        print(f"已写入 {target}")
+        return
+    print(text, end="" if text.endswith("\n") else "\n")
+
+
+@sessions_app.command("remove")
+def sessions_remove_cmd(
+    session_id: str = typer.Argument(..., help="Session id to remove"),
+    yes: bool = typer.Option(
+        False, "--yes", "-y", help="Confirm permanent removal of this snapshot"
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Emit the result as JSON"),
+    project_root: str | None = typer.Option(
+        None, "--project-root", help="Project root to inspect (default: current directory)"
+    ),
+) -> None:
+    """Remove one saved session snapshot (and matching latest.json)."""
+    from iterate_harness.sessions.store import (
+        SessionsStoreError,
+        remove_session,
+    )
+
+    root = _sessions_root(project_root)
+    sid = _typer_str(session_id).strip()
+    if not _typer_flag(yes):
+        print(
+            f"Refusing to remove session {sid!r} without --yes "
+            f"(re-run: ih sessions remove {sid} --yes)",
+            file=sys.stderr,
+        )
+        raise typer.Exit(1)
+    try:
+        result = remove_session(root, sid)
+    except SessionsStoreError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        raise typer.Exit(1)
+    if as_json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return
+    print(result["message"])
 
 
 @app.command("doctor")

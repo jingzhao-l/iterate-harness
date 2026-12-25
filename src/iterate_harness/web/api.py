@@ -223,6 +223,7 @@ def create_app(
     app.include_router(route_modules.plugins.router, prefix=API_PREFIX)
     app.include_router(route_modules.sandbox.router, prefix=API_PREFIX)
     app.include_router(route_modules.providers.router, prefix=API_PREFIX)
+    app.include_router(route_modules.sessions.router, prefix=API_PREFIX)
     app.include_router(route_modules.defense.router, prefix=API_PREFIX)
     app.include_router(route_modules.validation.router, prefix=API_PREFIX)
     app.include_router(route_modules.skills.router, prefix=API_PREFIX)
