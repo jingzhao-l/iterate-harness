@@ -1619,6 +1619,197 @@ class SessionDetailView(BaseModel):
     messages: list[SessionMessagePreview] = Field(default_factory=list)
 
 
+class TeamProblem(BaseModel):
+    """A team/member/permission/inbox integrity problem with a remedy."""
+
+    section: str = "teams"
+    kind: str
+    target: str = ""
+    severity: str = "warning"
+    detail: str
+    remedy: str = ""
+
+
+class TeamAllowedPathView(BaseModel):
+    """One team-level allowed-path rule."""
+
+    path: str
+    tool_name: str = ""
+    added_by: str = ""
+    added_at: float = 0.0
+
+
+class TeamLeadView(BaseModel):
+    """Lead pointer resolved against the team's member list."""
+
+    agent_id: str = ""
+    session_id: str = ""
+    name: str = ""
+    present: bool = False
+
+
+class TeamMemberView(BaseModel):
+    """One persisted team member (backend, status, worktree, prompt metadata)."""
+
+    agent_id: str
+    name: str = ""
+    backend_type: str = ""
+    status: str = ""
+    is_active: bool = False
+    agent_type: str = ""
+    model: str = ""
+    mode: str = ""
+    color: str = ""
+    joined_at: float = 0.0
+    joined_at_iso: str = ""
+    session_id: str = ""
+    cwd: str = ""
+    worktree_path: str = ""
+    worktree_exists: bool = False
+    tmux_pane_id: str = ""
+    plan_mode_required: bool = False
+    subscriptions: list[str] = Field(default_factory=list)
+    permissions: list[str] = Field(default_factory=list)
+    prompt_chars: int = 0
+    issues: list[str] = Field(default_factory=list)
+
+
+class TeamPermissionRow(BaseModel):
+    """One pending or resolved permission request file."""
+
+    id: str
+    file_name: str = ""
+    tool_name: str = ""
+    worker_id: str = ""
+    worker_name: str = ""
+    description: str = ""
+    status: str = ""
+    created_at: float = 0.0
+    created_at_iso: str = ""
+    resolved_at: float | None = None
+    resolved_at_iso: str = ""
+    resolved_by: str = ""
+    feedback: str = ""
+    updated_input_present: bool = False
+    permission_suggestions_count: int = 0
+    issues: list[str] = Field(default_factory=list)
+
+
+class TeamPermissionsView(BaseModel):
+    """Pending/resolved permission requests and corrupt-file count."""
+
+    pending: list[TeamPermissionRow] = Field(default_factory=list)
+    resolved: list[TeamPermissionRow] = Field(default_factory=list)
+    pending_count: int = 0
+    resolved_count: int = 0
+    corrupt_count: int = 0
+
+
+class TeamInboxPreview(BaseModel):
+    """Sanitized preview of one unread teammate message."""
+
+    id: str
+    message_type: str = ""
+    sender: str = ""
+    summary: str = ""
+    timestamp_iso: str = ""
+
+
+class TeamInboxView(BaseModel):
+    """One discovered agent mailbox directory and its message counts."""
+
+    agent_id: str
+    dir: str = ""
+    member_known: bool = False
+    inbox_exists: bool = False
+    unread: int = 0
+    read: int = 0
+    total: int = 0
+    corrupt: int = 0
+    orphan: bool = False
+    size_bytes: int = 0
+    issues: list[str] = Field(default_factory=list)
+    unread_previews: list[TeamInboxPreview] = Field(default_factory=list)
+
+
+class TeamRow(BaseModel):
+    """One persisted team directory plus its members, permissions and inboxes."""
+
+    name: str
+    dir: str
+    team_file: str
+    team_file_exists: bool = False
+    team_file_valid: bool = False
+    valid: bool = False
+    corrupt: bool = False
+    description: str = ""
+    created_at: str = ""
+    created_at_epoch: float = 0.0
+    lead: TeamLeadView = Field(default_factory=TeamLeadView)
+    member_count: int = 0
+    active_count: int = 0
+    idle_count: int = 0
+    stopped_count: int = 0
+    pending_permission_count: int = 0
+    resolved_permission_count: int = 0
+    unread_message_count: int = 0
+    read_message_count: int = 0
+    corrupt_message_count: int = 0
+    members: list[TeamMemberView] = Field(default_factory=list)
+    team_allowed_paths: list[TeamAllowedPathView] = Field(default_factory=list)
+    allowed_paths: list[str] = Field(default_factory=list)
+    permissions: TeamPermissionsView = Field(default_factory=TeamPermissionsView)
+    inboxes: list[TeamInboxView] = Field(default_factory=list)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    hidden_pane_ids: list[str] = Field(default_factory=list)
+    issues: list[str] = Field(default_factory=list)
+    commands: dict[str, str] = Field(default_factory=dict)
+
+
+class TeamsSummary(BaseModel):
+    """Aggregate counts and severity for the teams workbench."""
+
+    team_count: int = 0
+    valid_team_count: int = 0
+    corrupt_team_count: int = 0
+    member_count: int = 0
+    active_count: int = 0
+    idle_count: int = 0
+    stopped_count: int = 0
+    unknown_status_count: int = 0
+    pending_permission_count: int = 0
+    resolved_permission_count: int = 0
+    unread_message_count: int = 0
+    read_message_count: int = 0
+    corrupt_message_count: int = 0
+    problem_count: int = 0
+    error_count: int = 0
+    warning_count: int = 0
+    severity: str = "ok"
+
+
+class TeamsView(BaseModel):
+    """Read-only Teams & Swarm workbench inventory (design §17.3 P27)."""
+
+    generated_at: str
+    teams_root: str
+    teams_root_exists: bool = False
+    teams: list[TeamRow] = Field(default_factory=list)
+    problems: list[TeamProblem] = Field(default_factory=list)
+    summary: TeamsSummary = Field(default_factory=TeamsSummary)
+    commands: dict[str, str] = Field(default_factory=dict)
+
+
+class TeamDetailView(BaseModel):
+    """One persisted team plus its filtered problems and copyable commands."""
+
+    generated_at: str
+    teams_root: str
+    team: TeamRow
+    problems: list[TeamProblem] = Field(default_factory=list)
+    commands: dict[str, str] = Field(default_factory=dict)
+
+
 class McpToolRow(BaseModel):
     """One tool exposed by a probed MCP server (design §17.3 P21)."""
 
@@ -1841,6 +2032,18 @@ __all__ = [
     "SessionResumeView",
     "SessionRow",
     "SessionsView",
+    "TeamAllowedPathView",
+    "TeamDetailView",
+    "TeamInboxPreview",
+    "TeamInboxView",
+    "TeamLeadView",
+    "TeamMemberView",
+    "TeamPermissionRow",
+    "TeamPermissionsView",
+    "TeamProblem",
+    "TeamRow",
+    "TeamsSummary",
+    "TeamsView",
     "OperationResult",
     "PersonalizationFact",
     "PersonalizationProblem",

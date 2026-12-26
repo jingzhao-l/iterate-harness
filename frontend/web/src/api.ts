@@ -53,6 +53,8 @@ import type {
   SkillsView,
   StartRequest,
   StatusResponse,
+  TeamDetailView,
+  TeamsView,
   StopAgentResult,
   TimelineEntry,
   TrendReport,
@@ -1065,6 +1067,29 @@ export const api = {
         session_id: sessionId,
         confirm: "true",
       })}`,
+      { method: "DELETE" },
+    ),
+
+  // Teams & Swarm collaboration workbench (design §17.3 P27). Reads are
+  // read-only and never create team directories; removal is audited
+  // server-side and requires confirm=true (added by this helper).
+  teams: (projectRoot?: string): Promise<TeamsView> =>
+    request<TeamsView>(`/teams${buildQuery(projectRoot)}`),
+
+  teamDetail: (
+    name: string,
+    projectRoot?: string,
+  ): Promise<TeamDetailView> =>
+    request<TeamDetailView>(
+      `/teams/detail${buildQuery(projectRoot, { name })}`,
+    ),
+
+  removeTeam: (
+    name: string,
+    projectRoot?: string,
+  ): Promise<OperationResult> =>
+    request<OperationResult>(
+      `/teams${buildQuery(projectRoot, { name, confirm: "true" })}`,
       { method: "DELETE" },
     ),
 };

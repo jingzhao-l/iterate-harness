@@ -1830,3 +1830,172 @@ export interface PluginsView {
   warnings: PluginProblem[];
   notes: string[];
 }
+
+// ---- Teams & Swarm collaboration workbench (design §17.3 P27) ----
+
+export interface TeamProblem {
+  section: string;
+  kind: string;
+  target: string;
+  severity: string;
+  detail: string;
+  remedy: string;
+}
+
+export interface TeamAllowedPathView {
+  path: string;
+  tool_name: string;
+  added_by: string;
+  added_at: number;
+}
+
+export interface TeamLeadView {
+  agent_id: string;
+  session_id: string;
+  name: string;
+  present: boolean;
+}
+
+export interface TeamMemberView {
+  agent_id: string;
+  name: string;
+  backend_type: string;
+  status: string;
+  is_active: boolean;
+  agent_type: string;
+  model: string;
+  mode: string;
+  color: string;
+  joined_at: number;
+  joined_at_iso: string;
+  session_id: string;
+  cwd: string;
+  worktree_path: string;
+  worktree_exists: boolean;
+  tmux_pane_id: string;
+  plan_mode_required: boolean;
+  subscriptions: string[];
+  permissions: string[];
+  prompt_chars: number;
+  issues: string[];
+}
+
+export interface TeamPermissionRow {
+  id: string;
+  file_name: string;
+  tool_name: string;
+  worker_id: string;
+  worker_name: string;
+  description: string;
+  status: string;
+  created_at: number;
+  created_at_iso: string;
+  resolved_at: number | null;
+  resolved_at_iso: string;
+  resolved_by: string;
+  feedback: string;
+  updated_input_present: boolean;
+  permission_suggestions_count: number;
+  issues: string[];
+}
+
+export interface TeamPermissionsView {
+  pending: TeamPermissionRow[];
+  resolved: TeamPermissionRow[];
+  pending_count: number;
+  resolved_count: number;
+  corrupt_count: number;
+}
+
+export interface TeamInboxPreview {
+  id: string;
+  message_type: string;
+  sender: string;
+  summary: string;
+  timestamp_iso: string;
+}
+
+export interface TeamInboxView {
+  agent_id: string;
+  dir: string;
+  member_known: boolean;
+  inbox_exists: boolean;
+  unread: number;
+  read: number;
+  total: number;
+  corrupt: number;
+  orphan: boolean;
+  size_bytes: number;
+  issues: string[];
+  unread_previews: TeamInboxPreview[];
+}
+
+export interface TeamRow {
+  name: string;
+  dir: string;
+  team_file: string;
+  team_file_exists: boolean;
+  team_file_valid: boolean;
+  valid: boolean;
+  corrupt: boolean;
+  description: string;
+  created_at: string;
+  created_at_epoch: number;
+  lead: TeamLeadView;
+  member_count: number;
+  active_count: number;
+  idle_count: number;
+  stopped_count: number;
+  pending_permission_count: number;
+  resolved_permission_count: number;
+  unread_message_count: number;
+  read_message_count: number;
+  corrupt_message_count: number;
+  members: TeamMemberView[];
+  team_allowed_paths: TeamAllowedPathView[];
+  allowed_paths: string[];
+  permissions: TeamPermissionsView;
+  inboxes: TeamInboxView[];
+  metadata: Record<string, unknown>;
+  hidden_pane_ids: string[];
+  issues: string[];
+  commands: Record<string, string>;
+}
+
+export interface TeamsSummary {
+  team_count: number;
+  valid_team_count: number;
+  corrupt_team_count: number;
+  member_count: number;
+  active_count: number;
+  idle_count: number;
+  stopped_count: number;
+  unknown_status_count: number;
+  pending_permission_count: number;
+  resolved_permission_count: number;
+  unread_message_count: number;
+  read_message_count: number;
+  corrupt_message_count: number;
+  problem_count: number;
+  error_count: number;
+  warning_count: number;
+  severity: string;
+}
+
+export interface TeamsView {
+  generated_at: string;
+  teams_root: string;
+  teams_root_exists: boolean;
+  teams: TeamRow[];
+  problems: TeamProblem[];
+  summary: TeamsSummary;
+  commands: Record<string, string>;
+}
+
+export interface TeamDetailView {
+  generated_at: string;
+  teams_root: string;
+  team: TeamRow;
+  problems: TeamProblem[];
+  commands: Record<string, string>;
+}

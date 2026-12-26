@@ -40,6 +40,7 @@ import Appearance from "./pages/Appearance";
 import Sandbox from "./pages/Sandbox";
 import Providers from "./pages/Providers";
 import Sessions from "./pages/Sessions";
+import Teams from "./pages/Teams";
 
 const NAV_ITEMS = [
   { to: "/", label: "仪表盘", end: true },
@@ -70,12 +71,13 @@ const NAV_ITEMS = [
   { to: "/sandbox", label: "沙箱", end: false },
   { to: "/providers", label: "Provider 与认证", end: false },
   { to: "/sessions", label: "会话与恢复", end: false },
+  { to: "/teams", label: "团队协作", end: false },
 ];
 
 // Single-key → route map for the "g <key>" jump shortcuts. All 26 letters are
-// taken by earlier pages, so the newest workbenches use "g ;" (providers) and
-// "g ," (sessions & recovery) — the punctuation keys next to "l"/"m" on US
-// keyboards; they do not steal an existing letter.
+// taken by earlier pages, so the newest workbenches use "g ;" (providers),
+// "g ," (sessions & recovery) and "g ." (teams & swarm) — the punctuation keys
+// next to "l"/"m" on US keyboards; they do not steal an existing letter.
 const G_BUFFER_ROUTES: Record<string, string> = {
   d: "/",
   r: "/runs",
@@ -105,6 +107,7 @@ const G_BUFFER_ROUTES: Record<string, string> = {
   z: "/sandbox",
   ";": "/providers",
   ",": "/sessions",
+  ".": "/teams",
 };
 
 const CONN_LABELS: Record<string, string> = {
@@ -302,6 +305,7 @@ export default function App(): React.JSX.Element {
             <Route path="/sandbox" element={<Sandbox />} />
             <Route path="/providers" element={<Providers />} />
             <Route path="/sessions" element={<Sessions />} />
+            <Route path="/teams" element={<Teams />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </ErrorBoundary>

@@ -845,6 +845,50 @@ def _sessions_check(project_root: Path) -> DoctorCheck:
     return _check("sessions", "会话与恢复", OK, detail=detail)
 
 
+def _teams_check() -> DoctorCheck:
+    """Persisted Teams & Swarm data integrity (the ``teams`` workbench).
+
+    Surfaces corrupt ``team.json`` files, malformed permission requests,
+    orphan/corrupt inboxes and missing member worktrees that used to fail
+    silently inside the swarm engine. Read-only: never creates the teams root.
+    """
+    try:
+        from iterate_harness.swarm.teams_inventory import build_teams_inventory
+
+        inventory = build_teams_inventory()
+    except Exception as exc:  # noqa: BLE001 - doctor must never raise
+        return _check(
+            "teams",
+            "团队协作",
+            WARN,
+            detail=f"团队清单加载失败：{type(exc).__name__}: {exc}",
+            remedy="运行 `ih teams validate` 查看具体问题；修复后重跑 `ih doctor`",
+        )
+    summary = inventory.get("summary") or {}
+    problems = inventory.get("problems") or []
+    detail = (
+        f"{int(summary.get('team_count') or 0)} 个团队"
+        f"（{int(summary.get('member_count') or 0)} 个成员，"
+        f"{int(summary.get('pending_permission_count') or 0)} 个待审批权限）"
+    )
+    if int(summary.get("unread_message_count") or 0):
+        detail += f" · {int(summary.get('unread_message_count') or 0)} 条未读消息"
+    if problems:
+        first = problems[0]
+        return _check(
+            "teams",
+            "团队协作",
+            WARN,
+            detail=(
+                f"{len(problems)} 个问题 — "
+                f"{first.get('target')}: {first.get('detail', '')}".strip()
+            ),
+            remedy=f"{first.get('remedy', '运行 `ih teams validate` 查看')} "
+            "（完整列表：`ih teams validate`）",
+        )
+    return _check("teams", "团队协作", OK, detail=detail)
+
+
 # ---------------------------------------------------------------------------
 # Orchestration
 # ---------------------------------------------------------------------------
@@ -875,6 +919,7 @@ def run_doctor(
         _hook_check(root),
         _appearance_check(),
         _sessions_check(root),
+        _teams_check(),
     ]
     # Failures and warnings first so a broken environment is visible at the
     # top of a long terminal report instead of after a wall of green lines.

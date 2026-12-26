@@ -781,10 +781,20 @@ sessions_app = typer.Typer(
     invoke_without_command=True,
     no_args_is_help=False,
 )
+teams_app = typer.Typer(
+    name="teams",
+    help=(
+        "Inspect persisted swarm teams, members, permissions and inboxes "
+        "(list/show/validate/export/remove)"
+    ),
+    invoke_without_command=True,
+    no_args_is_help=False,
+)
 
 app.add_typer(auth_app)
 app.add_typer(provider_app)
 app.add_typer(sessions_app)
+app.add_typer(teams_app)
 app.add_typer(iterate_app)
 iterate_app.add_typer(triage_app)
 iterate_app.add_typer(control_app)
@@ -5164,6 +5174,254 @@ def sessions_remove_cmd(
     try:
         result = remove_session(root, sid)
     except SessionsStoreError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        raise typer.Exit(1)
+    if as_json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return
+    print(result["message"])
+
+
+# ---- teams & swarm collaboration workbench (design §17.3 P27) ----
+
+
+def _render_teams_list(*, limit: int = 20, as_json: bool = False) -> None:
+    from iterate_harness.swarm.teams_inventory import (
+        build_teams_inventory,
+        render_teams_inventory,
+    )
+
+    inventory = build_teams_inventory()
+    if as_json:
+        payload = dict(inventory)
+        payload["teams"] = inventory["teams"][:limit]
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return
+    print(render_teams_inventory(inventory, limit=limit))
+
+
+@teams_app.callback(invoke_without_command=True)
+def teams_root_cmd(
+    ctx: typer.Context,
+    limit: int = typer.Option(20, "--limit", min=1, max=100, help="Max teams to show"),
+    as_json: bool = typer.Option(False, "--json", help="Emit the inventory as JSON"),
+    project_root: str | None = typer.Option(
+        None,
+        "--project-root",
+        help="Accepted for CLI compatibility/audit context; team inventory is global",
+    ),
+) -> None:
+    """Inspect persisted swarm teams, members, permissions and inboxes.
+
+    Bare ``ih teams`` lists team directories under ``~/.iterate-harness/teams``
+    with member status counts, pending approvals, unread mail and every
+    integrity problem with a copyable remedy. Read-only: never creates the
+    teams root, team directories, permission directories or inboxes.
+
+    Examples:
+        ih teams
+        ih teams list --limit 10 --json
+        ih teams show <name>
+        ih teams validate --strict
+        ih teams export --format markdown
+        ih teams remove <name> --yes
+    """
+    if ctx.invoked_subcommand is not None:
+        return
+    _render_teams_list(limit=limit, as_json=as_json)
+
+
+@teams_app.command("list")
+def teams_list_cmd(
+    limit: int = typer.Option(20, "--limit", min=1, max=100, help="Max teams to show"),
+    as_json: bool = typer.Option(False, "--json", help="Emit the inventory as JSON"),
+    project_root: str | None = typer.Option(
+        None,
+        "--project-root",
+        help="Accepted for CLI compatibility/audit context; team inventory is global",
+    ),
+) -> None:
+    """List persisted teams with member/permission/inbox counts (read-only)."""
+    _render_teams_list(limit=limit, as_json=as_json)
+
+
+@teams_app.command("show")
+def teams_show_cmd(
+    team_name: str = typer.Argument(..., help="Persisted team name"),
+    as_json: bool = typer.Option(False, "--json", help="Emit the detail as JSON"),
+    project_root: str | None = typer.Option(
+        None,
+        "--project-root",
+        help="Accepted for CLI compatibility/audit context; team inventory is global",
+    ),
+) -> None:
+    """Show one persisted team in detail (members, permissions, inboxes)."""
+    from iterate_harness.swarm.teams_inventory import (
+        build_team_detail,
+        build_teams_inventory,
+        render_team_detail,
+    )
+
+    name = _typer_str(team_name).strip()
+    detail = build_team_detail(name)
+    if detail is None:
+        inventory = build_teams_inventory()
+        names = [
+            str(row.get("name") or "")
+            for row in inventory.get("teams") or []
+            if row.get("name")
+        ]
+        print(f"Team not found: {name}", file=sys.stderr)
+        if names:
+            print(
+                "Available teams: " + ", ".join(names[:8]) + (" …" if len(names) > 8 else ""),
+                file=sys.stderr,
+            )
+        else:
+            print("No persisted teams found (`ih teams list`).", file=sys.stderr)
+        raise typer.Exit(1)
+    if as_json:
+        print(json.dumps(detail, ensure_ascii=False, indent=2))
+        return
+    print(render_team_detail(detail))
+
+
+@teams_app.command("validate")
+def teams_validate_cmd(
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Treat warnings (mismatches, stale worktrees, orphan inboxes, invalid optional fields) as failures too",
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Emit the findings as JSON"),
+    project_root: str | None = typer.Option(
+        None,
+        "--project-root",
+        help="Accepted for CLI compatibility/audit context; team inventory is global",
+    ),
+) -> None:
+    """Validate team.json files, permission requests and inbox messages.
+
+    Exit codes: 0 healthy (warnings ignored unless ``--strict``), 1 problems
+    (or warnings with ``--strict``).
+    """
+    from iterate_harness.swarm.teams_inventory import build_teams_inventory
+
+    inventory = build_teams_inventory()
+    problems = inventory.get("problems") or []
+    summary = inventory.get("summary") or {}
+    error_count = int(summary.get("error_count") or 0)
+    warning_count = int(summary.get("warning_count") or 0)
+    failed = error_count > 0 or (strict and warning_count > 0)
+    if as_json:
+        print(
+            json.dumps(
+                {
+                    "ok": not failed,
+                    "teams_root": inventory.get("teams_root", ""),
+                    "summary": summary,
+                    "problems": problems,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    else:
+        for problem in problems:
+            severity = problem.get("severity", "warning")
+            print(
+                f"[{severity}] teams/{problem.get('kind')} "
+                f"{problem.get('target')}: {problem.get('detail')}"
+            )
+            if problem.get("remedy"):
+                print(f"  remedy: {problem.get('remedy')}")
+        if failed:
+            print(
+                f"FAILED: {error_count} error(s), {warning_count} warning(s)",
+                file=sys.stderr,
+            )
+        else:
+            ignored = (
+                f", {warning_count} warning(s) ignored (use --strict to fail)"
+                if warning_count
+                else ""
+            )
+            print(
+                f"OK: teams={summary.get('team_count')} "
+                f"members={summary.get('member_count')} "
+                f"pending={summary.get('pending_permission_count')} "
+                f"unread={summary.get('unread_message_count')}, no errors{ignored}"
+            )
+    raise typer.Exit(1 if failed else 0)
+
+
+@teams_app.command("export")
+def teams_export_cmd(
+    format: str = typer.Option(
+        "json", "--format", help="Export format: json|markdown (alias: md)"
+    ),
+    output: str = typer.Option(
+        "", "--output", "-o", help="Write to a file instead of stdout"
+    ),
+    project_root: str | None = typer.Option(
+        None,
+        "--project-root",
+        help="Accepted for CLI compatibility/audit context; team inventory is global",
+    ),
+) -> None:
+    """Export the Teams & Swarm inventory as JSON or Markdown."""
+    from iterate_harness.swarm.teams_inventory import (
+        build_teams_inventory,
+        teams_to_markdown,
+    )
+
+    normalized = _typer_str(format).strip().lower()
+    inventory = build_teams_inventory()
+    if normalized == "json":
+        text = json.dumps(inventory, ensure_ascii=False, indent=2) + "\n"
+    elif normalized in {"markdown", "md"}:
+        text = teams_to_markdown(inventory)
+    else:
+        raise typer.BadParameter("format must be json|markdown (alias: md)")
+
+    output_path = _typer_str(output).strip()
+    if output_path:
+        from iterate_harness.utils.fs import atomic_write_text
+
+        target = Path(output_path).expanduser()
+        atomic_write_text(target, text)
+        print(f"已写入 {target}")
+        return
+    print(text, end="" if text.endswith("\n") else "\n")
+
+
+@teams_app.command("remove")
+def teams_remove_cmd(
+    team_name: str = typer.Argument(..., help="Persisted team name to remove"),
+    yes: bool = typer.Option(
+        False, "--yes", "-y", help="Confirm permanent removal of this team directory"
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Emit the result as JSON"),
+    project_root: str | None = typer.Option(
+        None,
+        "--project-root",
+        help="Accepted for CLI compatibility/audit context; removal targets the global team store",
+    ),
+) -> None:
+    """Remove one persisted team directory (team.json, permissions, inboxes)."""
+    from iterate_harness.swarm.teams_store import TeamsStoreError, remove_team
+
+    name = _typer_str(team_name).strip()
+    if not _typer_flag(yes):
+        print(
+            f"Refusing to remove team {name!r} without --yes "
+            f"(re-run: ih teams remove {name} --yes)",
+            file=sys.stderr,
+        )
+        raise typer.Exit(1)
+    try:
+        result = remove_team(name)
+    except TeamsStoreError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         raise typer.Exit(1)
     if as_json:

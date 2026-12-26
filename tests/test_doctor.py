@@ -33,8 +33,8 @@ def test_report_shape_and_ordering(tmp_path: Path) -> None:
     """Failures and warnings sort before oks; every check is well-formed."""
     report = run_doctor(tmp_path)
     ids = _check_ids(report)
-    # 17 checks, no duplicates, ordered failures→warnings→ok.
-    assert len(ids) == len(set(ids)) == 17
+    # 18 checks, no duplicates, ordered failures→warnings→ok.
+    assert len(ids) == len(set(ids)) == 18
     statuses = [check.status for check in report.checks]
     first_warn = statuses.index(WARN) if WARN in statuses else len(statuses)
     first_ok = statuses.index(OK) if OK in statuses else len(statuses)
@@ -64,6 +64,7 @@ def test_report_shape_and_ordering(tmp_path: Path) -> None:
             "plugins",
             "appearance",
             "sessions",
+            "teams",
         }
 
 
@@ -75,7 +76,7 @@ def test_json_roundtrip(tmp_path: Path) -> None:
     decoded = json.loads(encoded)
     assert decoded["project_root"] == str(tmp_path.resolve())
     assert decoded["has_failures"] == report.has_failures
-    assert len(decoded["checks"]) == 17
+    assert len(decoded["checks"]) == 18
     assert decoded["summary"]["ok"] == sum(
         1 for c in report.checks if c.status == OK
     )
@@ -295,7 +296,7 @@ def test_route_returns_report(client: TestClient, tmp_path: Path) -> None:
     payload = response.json()
     assert payload["project_root"] == str(tmp_path.resolve())
     assert isinstance(payload["ok"], bool)
-    assert len(payload["checks"]) == 17
+    assert len(payload["checks"]) == 18
     for check in payload["checks"]:
         assert set(check) >= {"id", "title", "status", "detail", "remedy"}
 
@@ -343,7 +344,7 @@ def test_cli_doctor_json_roundtrip(tmp_path: Path) -> None:
         app, ["doctor", "--project-root", str(tmp_path), "--json"]
     )
     payload = json.loads(result.output)
-    assert len(payload["checks"]) == 17
+    assert len(payload["checks"]) == 18
     assert payload["project_root"] == str(tmp_path.resolve())
     expected_exit = 1 if payload["has_failures"] else 0
     assert result.exit_code == expected_exit, result.output
@@ -489,3 +490,153 @@ def test_sessions_check_warns_on_corrupt_snapshot_with_remedy(
     assert "1 个问题" in check.detail
     assert "session_json" in check.detail
     assert "ih sessions validate" in check.remedy
+
+
+def test_teams_check_is_green_on_empty_home_and_read_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setattr(Path, "home", lambda: home)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("ITERATE_DATA_DIR", str(tmp_path / "data"))
+    project = tmp_path / "repo"
+    project.mkdir()
+
+    report = run_doctor(project)
+    check = next(c for c in report.checks if c.id == "teams")
+    assert check.status == OK
+    assert check.title == "团队协作"
+    assert check.detail == "0 个团队（0 个成员，0 个待审批权限）"
+    assert check.remedy == ""
+    # The teams check itself never creates the teams root.
+    assert not (home / ".iterate-harness" / "teams").exists()
+    assert not (project / ".iterate").exists()
+
+
+def test_teams_check_reports_healthy_counts_and_unread(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setattr(Path, "home", lambda: home)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("ITERATE_DATA_DIR", str(tmp_path / "data"))
+    project = tmp_path / "repo"
+    project.mkdir()
+    team_dir = home / ".iterate-harness" / "teams" / "alpha"
+    team_dir.mkdir(parents=True)
+    (team_dir / "team.json").write_text(
+        json.dumps(
+            {
+                "name": "alpha",
+                "description": "demo",
+                "created_at": 1_700_000_000.0,
+                "lead_agent_id": "lead@alpha",
+                "lead_session_id": None,
+                "hidden_pane_ids": [],
+                "members": {
+                    "lead@alpha": {
+                        "agent_id": "lead@alpha",
+                        "name": "lead",
+                        "backend_type": "in_process",
+                        "joined_at": 1_700_000_100.0,
+                        "status": "active",
+                    }
+                },
+                "team_allowed_paths": [],
+                "allowed_paths": [],
+                "metadata": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+    pending = team_dir / "permissions" / "pending"
+    pending.mkdir(parents=True)
+    (pending / "req-1.json").write_text(
+        json.dumps(
+            {
+                "id": "req-1",
+                "worker_id": "lead@alpha",
+                "worker_name": "lead",
+                "team_name": "alpha",
+                "tool_name": "Bash",
+                "tool_use_id": "t1",
+                "description": "run",
+                "input": {},
+                "status": "pending",
+                "created_at": 1_700_000_200.0,
+            }
+        ),
+        encoding="utf-8",
+    )
+    inbox = team_dir / "agents" / "lead@alpha" / "inbox"
+    inbox.mkdir(parents=True)
+    (inbox / "m-1.json").write_text(
+        json.dumps(
+            {
+                "id": "m-1",
+                "type": "user_message",
+                "sender": "lead@alpha",
+                "recipient": "lead@alpha",
+                "payload": {"content": "hello"},
+                "timestamp": 1_700_000_300.0,
+                "read": False,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    report = run_doctor(project)
+    check = next(c for c in report.checks if c.id == "teams")
+    assert check.status == OK
+    assert check.detail == (
+        "1 个团队（1 个成员，1 个待审批权限） · 1 条未读消息"
+    )
+    assert check.remedy == ""
+
+
+def test_teams_check_warns_on_corrupt_data_with_remedy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setattr(Path, "home", lambda: home)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("ITERATE_DATA_DIR", str(tmp_path / "data"))
+    project = tmp_path / "repo"
+    project.mkdir()
+    team_dir = home / ".iterate-harness" / "teams" / "broken"
+    team_dir.mkdir(parents=True)
+    (team_dir / "team.json").write_text("{not json", encoding="utf-8")
+
+    report = run_doctor(project)
+    check = next(c for c in report.checks if c.id == "teams")
+    assert check.status == WARN
+    assert "1 个问题" in check.detail
+    assert "broken/team.json" in check.detail
+    assert "teams/team_json" not in check.detail
+    assert "JSON" in check.detail
+    assert "（完整列表：`ih teams validate`）" in check.remedy
+    assert "ih teams validate" in check.remedy
+
+
+def test_teams_check_wraps_inventory_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import iterate_harness.swarm.teams_inventory as teams_inventory
+
+    def boom() -> dict:
+        raise RuntimeError("inventory exploded")
+
+    monkeypatch.setattr(teams_inventory, "build_teams_inventory", boom)
+    project = tmp_path / "repo"
+    project.mkdir()
+
+    report = run_doctor(project)
+    check = next(c for c in report.checks if c.id == "teams")
+    assert check.status == WARN
+    assert "团队清单加载失败" in check.detail
+    assert "RuntimeError" in check.detail
+    assert "inventory exploded" in check.detail
+    assert "ih teams validate" in check.remedy

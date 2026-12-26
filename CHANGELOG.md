@@ -2,6 +2,23 @@
 
 All notable changes to iterate-harness should be recorded in this file.
 
+## [2.39.0] - 2026-12-26
+
+**版本判断：minor。** 新增一个用户可感知能力（Teams & Swarm 团队协作工作台：CLI `ih teams [list|show|validate|export|remove]`、WebUI 路由 `GET /api/v1/teams` / `GET /api/v1/teams/detail` / `DELETE /api/v1/teams`、**团队协作**页 + `g .` 快捷键、`ih doctor` 新增 `teams` 检查），并加固持久化团队目录的只读清单与安全删除边界；既有团队/权限请求/代理收件箱数据格式、既有命令与 API 形状均不动（新命令、新路由、doctor 第 18 项均为新增），按加法语义判为 minor。
+
+- **持久化团队与协作状态第一次能一处看清、校验、导出并安全清理。** 团队目录（`~/.iterate-harness/teams/<name>/` 下的 `team.json`、`permissions/pending|resolved`、`agents/<id>/inbox` 与成员 worktree）此前只有引擎在内部读取：哪个团队有效、谁是 lead、成员和允许路径是什么、哪些权限请求待审批/已处理、谁有未读消息、哪些数据损坏或越界，都只能翻文件。新增 `swarm/teams_inventory.py`：只读扫描团队根（只解析不创建，忽略点文件/点目录），校验 `team.json` 身份与成员/lead/元数据/`allowed_paths`/`team_allowed_paths`/worktree，检查权限请求文件名与状态/字段类型/大文件，检查 agents 目录与 inbox 消息（孤儿或非法 agent、坏 JSON、错误形状/类型、大文件，未读预览按新到旧最多 5 条，单文件解析上限 1 MiB）；问题按 `error` / `warning` / `info` 排序且每条都带可复制 remedy；`build_teams_inventory()` 汇总团队/有效/损坏/成员/活跃/空闲/已停止/待审批/已处理/未读/已读/损坏消息/问题数与最坏严重度，`build_team_detail(name)` 返回单团队详情，另有文本/Markdown/详情渲染与复制命令。`ih teams` / `list [--limit 1..100] [--json]` / `show <name> [--json]`（未知名称列出可用团队并退出 1）/ `validate [--strict] [--json]`（默认错误失败、`--strict` 警告也失败）/ `export --format json|markdown|md [-o|--output]`（非法格式退出 2）/ `remove <name> --yes [--json]`（缺 `--yes` 退出 1 拒绝）与 WebUI **团队协作**页（`g .`）共用该模型：摘要卡片先给最坏状态，问题优先列出并可复制 remedy，团队表支持搜索与 全部/有问题/运行中/待审批 筛选，详情面板展开 lead、成员、团队与成员允许路径、待审批/已处理权限、收件箱预览与问题、等价命令。
+- **安全删除边界。** 新增 `swarm/teams_store.py` 的 `remove_team(team_name)`：复用团队名校验，拒绝符号链接的 teams 根/团队目录、非目录与越界解析路径，并检查后台任务管理器——仍有匹配该团队的运行中任务（`metadata.team` 或 `agent_id` 以 `@<team>` 结尾）时抛出 `TeamActiveError` 拒绝删除；只删除 `~/.iterate-harness/teams/<name>`，返回 `removed` / `team` / `dir` / `removed_files`（最多 200 项）/ `removed_file_count`（全量）/ `message`。`DELETE /api/v1/teams?name=&confirm=true` 缺 `confirm` 或非法名返回 422、未知团队返回 404 并附可用团队建议、运行中任务或符号链接/非普通目录返回 409、成功写 `teams.remove` 审计（含 `removed_files` 与 `removed_file_count`）；`GET /api/v1/teams/detail` 未知名称 404 附建议、非法名 422。只读面（清单、详情、页面、`validate`、`export`）绝不创建团队/数据目录，页面删除走二次确认。
+- **doctor 与文档同步。** `ih doctor` 新增第 18 项 `teams` 检查：无团队或全部健康为 OK，有问题为 WARN 并附首条问题与 remedy，并提示 `ih teams validate` 查看完整列表，异常降级为 WARN。中英 README 增加 `ih teams` 示例、Teams & Swarm 能力说明、**团队协作**页（`g .`）段落与目录树/页面列表条目；`DESIGN-iterate-harness.md` §17.3 增 P27、§17.4 增 `swarm/teams_inventory.py` / `swarm/teams_store.py` / `web/routes/teams.py` 与三条路由契约、文档历史增 v2.39；版本号在 `__init__.py`、`npm/package.json`、`frontend/web/package.json` 与 lock 中同步为 2.39.0。
+
+**核验（本机，2026-12-26）：**
+
+- `pytest tests/ -q` → **4102 passed, 6 skipped**（基线 3990 + 112：团队清单/存储/CLI/Web 路由与 doctor 回归新增）。
+- `ruff check src tests scripts` → All checks passed；`mypy src` → Success: no issues found in 320 source files（基线 317 + 3 个新模块）。
+- 前端 `vitest run` → **31 files / 331 tests passed**（基线 30 files / 325 tests；新增 teams 辅助函数 6 条）；`tsc --noEmit` 通过；`vite build` 成功（112 modules，585.20 kB JS / 33.06 kB CSS）。
+- npm 包装器 `node --test test/bootstrap.test.js test/postinstall.test.js test/ui.test.js` → **89 passed**。
+- 真实 CLI 端到端（临时 HOME / `ITERATE_DATA_DIR` / `ITERATE_CONFIG_DIR` + 临时项目）：空状态 `ih teams` 只读且不创建团队目录；`validate` 退出 0；`doctor --json` 的 `teams` 项为 ok；注入有效团队（2 成员、1 待审批 + 1 已处理权限、1 未读 + 1 已读消息）、坏 JSON 团队与散落文件后：`list` 文本/`list --limit 1 --json` 计数与优先级正确，`show alpha` 文本/JSON 给出 lead、成员、路径、权限与收件箱，`show nope` 退出 1 并附可用团队建议，`validate --strict --json` 退出 1，`export --format json` 与 `--format markdown` 成功；`remove alpha` 无 `--yes` 退出 1 拒绝，`remove bad --yes --json` 仅删坏团队并保留 `alpha`，清理后 `validate` 退出 0 仅余 warning。
+- 真实 HTTP 端到端（`ih web serve --no-browser --project <demo>` + 真实 bearer token）：无 token 401；`GET /api/v1/teams` 200；`GET /api/v1/teams/detail?name=alpha` 200 并含复制命令；未知团队 404（附 `alpha, break` 建议）、非法名 422；`DELETE /api/v1/teams` 缺 `confirm` 422、非法名 422、未知团队 404 附建议、符号链接团队 409 且未删除、`confirm=true` 删除成功并写 `teams.remove` 审计（含 `removed_files` / `removed_file_count`）、删除后详情 404；跨固定项目根 `project_root=<other>` 403；`GET /` 200 引用新构建资源。
+
 ## [2.38.0] - 2026-12-25
 
 **版本判断：minor。** 新增一个用户可感知能力（Sessions & Recovery 会话与恢复工作台：CLI `ih sessions [list|show|validate|export|remove]`、只读 WebUI 路由 `GET /api/v1/sessions` / `GET /api/v1/sessions/detail` 与确认制 `DELETE /api/v1/sessions`、**会话与恢复**页 + `g ,` 快捷键、`ih doctor` 会话检查），并修复四处会话/检查点读取与清理缺陷；既有 `ih iterate resume`、会话快照与 checkpoint 数据格式、既有 API 形状均不动（新命令与新路由均为新增），按加法语义判为 minor。
